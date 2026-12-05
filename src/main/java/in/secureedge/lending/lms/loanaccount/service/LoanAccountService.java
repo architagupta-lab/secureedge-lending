@@ -1,5 +1,6 @@
 package in.secureedge.lending.lms.loanaccount.service;
 
+import in.secureedge.lending.lms.loanaccount.repository.LoanAccountJdbcRepository;
 import in.secureedge.lending.lms.loanaccount.config.LmsProperties;
 
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi;
@@ -29,7 +30,6 @@ import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -50,7 +50,7 @@ public class LoanAccountService implements LoanAccountApi {
     private final BusinessDateService businessDate;
     private final AuditApi audit;
     private final LmsProperties props;
-    private final JdbcTemplate jdbc;
+    private final LoanAccountJdbcRepository loanAccountJdbcRepository;
 
     /** LOS -> LMS handoff (Blueprint 11.2 step 2). Idempotent: one loan per application. */
     @Transactional
@@ -60,7 +60,7 @@ public class LoanAccountService implements LoanAccountApi {
             return existing.get().getId();
         }
         String branch = masters.findBranch(e.branchId()).orElseThrow().code();
-        long seq = jdbc.queryForObject("select nextval('lms_loan_seq')", Long.class);
+        long seq = loanAccountJdbcRepository.nextLoanNumber();
         String loanNo = "LN/%s/%d/%06d".formatted(branch, businessDate.today().getYear(), seq);
         LoanAccount l = loans.save(LoanAccount.builder().loanNo(loanNo).applicationId(e.applicationId())
                 .sanctionId(e.sanctionId()).customerId(e.customerId()).productId(e.productId()).productCode(e.productCode())
@@ -135,9 +135,7 @@ public class LoanAccountService implements LoanAccountApi {
         BigDecimal overdue = raised.stream().filter(d -> d.getDueDate().isBefore(today))
                 .map(InstallmentDue::outstanding).reduce(BigDecimal.ZERO, BigDecimal::add);
         LocalDate lastDue = raised.stream().map(InstallmentDue::getDueDate).max(LocalDate::compareTo).orElse(LocalDate.MIN);
-        BigDecimal accrued = jdbc.queryForObject("""
-                select coalesce(sum(amount), 0) from lms_interest_accrual where loan_account_id = ? and accrual_date > ?""",
-                BigDecimal.class, loanId, lastDue.equals(LocalDate.MIN) ? LocalDate.of(1900, 1, 1) : lastDue);
+        BigDecimal accrued = loanAccountJdbcRepository.sumAccruedInterestSince(loanId, lastDue.equals(LocalDate.MIN) ? LocalDate.of(1900, 1, 1) : lastDue);
         BigDecimal charges = ledger.net(loanId, "CHARGE");
         return new Balances(ledger.net(loanId, "PRINCIPAL"), principalDue, ledger.net(loanId, "INTEREST"), charges,
                 ledger.net(loanId, "EXCESS").negate(), accrued, overdue.add(charges));
@@ -228,12 +226,7 @@ public class LoanAccountService implements LoanAccountApi {
         LocalDate lastDue = dues.findByLoanAccountIdOrderByDueDateAscInstallmentNoAsc(loanId).stream()
                 .map(InstallmentDue::getDueDate).filter(d -> !d.isAfter(date)).max(LocalDate::compareTo)
                 .orElse(LocalDate.of(1900, 1, 1));
-        jdbc.update("""
-                insert into lms_interest_accrual (loan_account_id, accrual_date, opening_principal, rate, amount, cumulative)
-                values (?, ?, ?, ?, ?, ? + (select coalesce(sum(amount), 0) from lms_interest_accrual
-                                            where loan_account_id = ? and accrual_date > ? and accrual_date < ?))
-                on conflict (loan_account_id, accrual_date) do nothing""",
-                loanId, date, principal, l.getRoi(), amount, amount, loanId, lastDue, date);
+        loanAccountJdbcRepository.upsertInterestAccrual(loanId, date, principal, l.getRoi(), amount, amount, loanId, lastDue, date);
     }
 
     /** DPD = business date - due date of the oldest unpaid instalment above tolerance (Blueprint 10.4). */
@@ -249,12 +242,8 @@ public class LoanAccountService implements LoanAccountApi {
         }
         l.updateDpd(dpd);
         final int dpdF = dpd;
-        String bucket = jdbc.query("select bucket from cfg_dpd_bucket where ? between from_dpd and to_dpd",
-                rs -> rs.next() ? rs.getString(1) : "UNKNOWN", dpdF);
-        jdbc.update("""
-                insert into lms_dpd_history (loan_account_id, business_date, dpd, bucket, overdue_amount) values (?, ?, ?, ?, ?)
-                on conflict (loan_account_id, business_date) do update set dpd = excluded.dpd, bucket = excluded.bucket,
-                  overdue_amount = excluded.overdue_amount""", loanId, date, dpd, bucket, overdue);
+        String bucket = loanAccountJdbcRepository.findDpdBucketFor(dpdF);
+        loanAccountJdbcRepository.upsertDpdHistory(loanId, date, dpd, bucket, overdue);
     }
 
     @Override
@@ -271,10 +260,7 @@ public class LoanAccountService implements LoanAccountApi {
         LoanAccount e = loans.findById(loanId).orElseThrow();
         LoanView l = view(e);
         int version = e.getScheduleVersion();
-        var next = jdbc.query("""
-                select installment_no, due_date, emi from lms_repayment_schedule where loan_account_id = ? and schedule_version = ?
-                and due_date > ? order by installment_no limit 1""", rs -> rs.next()
-                ? new Object[] {rs.getInt(1), rs.getDate(2).toLocalDate(), rs.getBigDecimal(3)} : null, loanId, version, asOf);
+        var next = loanAccountJdbcRepository.findNextInstallment(loanId, version, asOf);
         BigDecimal overdue = l.dpd() > 0 || "WRITTEN_OFF".equals(l.status()) ? balances(loanId).totalOverdue() : BigDecimal.ZERO;
         return new in.secureedge.lending.platform.communication.api.CommunicationApi.LoanFacts(l.id(), l.loanNo(), l.customerId(),
                 l.branchId(), l.productCode(), l.emi(), l.firstEmiDate(), l.maturityDate(), l.umrn() != null, l.dpd(), overdue,
@@ -286,9 +272,7 @@ public class LoanAccountService implements LoanAccountApi {
     @Transactional(readOnly = true)
     public ServicingFacts facts(Long loanId) {
         LoanAccount l = loans.findById(loanId).orElseThrow();
-        LocalDate disbursed = jdbc.queryForObject(
-                "select min(value_date) from lms_ledger_entry where loan_account_id = ? and txn_type = 'DISBURSAL'",
-                LocalDate.class, loanId);
+        LocalDate disbursed = loanAccountJdbcRepository.getFirstDisbursalDate(loanId);
         List<InstallmentDue> raised = dues.findByLoanAccountIdOrderByDueDateAscInstallmentNoAsc(loanId);
         LocalDate lastDue = raised.stream().map(InstallmentDue::getDueDate).max(LocalDate::compareTo).orElse(null);
         int next = raised.stream().mapToInt(InstallmentDue::getInstallmentNo).max().orElse(0) + 1;
@@ -473,11 +457,7 @@ public class LoanAccountService implements LoanAccountApi {
         } else if (!before.equals(assetClass)) {
             audit.record(AUDIT, loanId, "RECLASSIFIED", Map.of("assetClass", before), Map.of("assetClass", assetClass));
         }
-        jdbc.update("""
-                insert into lms_asset_classification (loan_account_id, business_date, asset_class, npa_date, dpd)
-                values (?, ?, ?, ?, ?) on conflict (loan_account_id, business_date) do update
-                set asset_class = excluded.asset_class, npa_date = excluded.npa_date, dpd = excluded.dpd""",
-                loanId, date, assetClass, npaDate, l.getDpd());
+        loanAccountJdbcRepository.upsertAssetClassification(loanId, date, assetClass, npaDate, l.getDpd());
     }
 
     public List<Long> loansIn(java.util.Collection<LoanAccount.Status> statuses) {
