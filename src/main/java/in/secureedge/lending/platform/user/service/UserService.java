@@ -209,12 +209,12 @@ public class UserService implements UserApi {
     }
 
     private static UserView toView(User u) {
-        return new UserView(u.getId(), u.getUsername(), u.getFullName(), u.getEmail(), u.getBranchId(),
+        return new UserView(u.getId(), u.getUsername(), u.getFullName(), u.getMobile(), u.getEmail(), u.getBranchId(),
                 u.getStatus().name(), u.isLocked(Instant.now()), u.roleCodes().stream().sorted().toList(),
                 u.getLastLoginAt());
     }
 
-    public record UserView(Long id, String username, String fullName, String email, Long branchId, String status,
+    public record UserView(Long id, String username, String fullName, String mobile, String email, Long branchId, String status,
             boolean locked, List<String> roles, Instant lastLoginAt) {
     }
 
