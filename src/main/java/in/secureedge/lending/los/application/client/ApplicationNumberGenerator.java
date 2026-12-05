@@ -1,8 +1,8 @@
 package in.secureedge.lending.los.application.client;
 
+import in.secureedge.lending.los.application.repository.ApplicationJdbcRepository;
 import java.time.LocalDate;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -13,14 +13,11 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ApplicationNumberGenerator {
 
-    private final JdbcTemplate jdbc;
+    private final ApplicationJdbcRepository applicationJdbcRepository;
 
     public String next(String branchCode, LocalDate businessDate) {
         int year = businessDate.getYear();
-        Long next = jdbc.queryForObject("""
-                insert into los_application_counter (branch_code, year, last_no) values (?, ?, 1)
-                on conflict (branch_code, year) do update set last_no = los_application_counter.last_no + 1
-                returning last_no""", Long.class, branchCode, year);
+        Long next = applicationJdbcRepository.upsertApplicationCounter(branchCode, year);
         return "LOS/%s/%d/%06d".formatted(branchCode, year, next);
     }
 }

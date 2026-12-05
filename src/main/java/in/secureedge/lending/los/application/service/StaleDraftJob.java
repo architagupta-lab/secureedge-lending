@@ -1,5 +1,6 @@
 package in.secureedge.lending.los.application.service;
 
+import in.secureedge.lending.los.application.repository.ApplicationJdbcRepository;
 import in.secureedge.lending.platform.batch.api.EodJob;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -7,7 +8,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 class StaleDraftJob implements EodJob {
 
     private final ApplicationService applications;
-    private final JdbcTemplate jdbc;
+    private final ApplicationJdbcRepository applicationJdbcRepository;
     private final Clock clock;
 
     @Value("${secureedge.los.draft-expiry-days:30}")
@@ -38,8 +38,7 @@ class StaleDraftJob implements EodJob {
 
     @Override
     public List<Long> items(LocalDate d) {
-        return jdbc.queryForList("select id from los_application where status = 'DRAFT' and coalesce(updated_at, created_at) < ? order by id",
-                Long.class, java.sql.Timestamp.from(clock.instant().minus(expiryDays, ChronoUnit.DAYS)));
+        return applicationJdbcRepository.findStaleDraftIds(java.sql.Timestamp.from(clock.instant().minus(expiryDays, ChronoUnit.DAYS)));
     }
 
     @Override
