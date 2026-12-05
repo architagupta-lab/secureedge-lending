@@ -1,0 +1,46 @@
+# Backend CI (Blueprint 7.7 / 14.4): no merge without green build.
+name: backend-ci
+on:
+  push: { branches: [main, develop, "release/**", "hotfix/**"] }
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21", cache: maven }
+      # Unit + golden-data + Modulith/ArchUnit + API integration tests.
+      # Integration tests start PostgreSQL 16 with Testcontainers (Docker is available on GitHub runners).
+      - name: Build and test
+        run: ./mvnw -B verify
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            target/surefire-reports
+            target/site/jacoco
+            target/spring-modulith-docs
+      - name: Shell scripts lint
+        run: shellcheck -x deploy/scripts/*.sh deploy/db/init/*.sh deploy/nginx/*.sh scripts/*.sh
+      - name: Build Docker image
+        run: docker build -t secureedge/lending-api:${{ github.sha }} .
+
+  dependency-check:
+    # OWASP dependency check. Report-only until the team sets an NVD API key (secrets.NVD_API_KEY)
+    # and agrees a CVSS threshold; then remove continue-on-error to make it a gate.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21", cache: maven }
+      - name: OWASP dependency-check
+        run: ./mvnw -B org.owasp:dependency-check-maven:12.1.0:check -DfailBuildOnCVSS=7 -DnvdApiKey=${{ secrets.NVD_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: dependency-check-report, path: target/dependency-check-report.html }

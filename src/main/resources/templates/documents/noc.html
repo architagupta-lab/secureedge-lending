@@ -1,0 +1,25 @@
+<html xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"/>
+<style>
+  .nb { white-space: nowrap; }
+  @page { size: A4; margin: 22mm 18mm; }
+  body { font-family: "Noto Sans"; font-size: 10.5pt; color: #1F2430; line-height: 1.5; }
+  h1 { font-size: 15pt; color: #D81F2C; margin: 8mm 0 4mm 0; }
+  .brand { font-weight: 700; font-size: 13pt; }
+  .muted { color: #6B7280; font-size: 9pt; }
+</style>
+</head>
+<body>
+<p class="brand" th:text="${bankName}">Bank</p>
+<p class="muted"><span th:text="${branch}">Branch</span> · <span th:text="${closedOn}">date</span></p>
+<h1>No Objection Certificate</h1>
+<p>This is to certify that loan account <b class="nb" th:text="${loanNo}">LN</b> sanctioned to <b th:text="${customerName}">Name</b>
+(CIF <span th:text="${cif}">CIF</span>) has been <span th:text="${reason}">repaid in full</span> on
+<b th:text="${closedOn}">date</b>, and nothing is due from the borrower under this loan.</p>
+<p>The bank has no objection to the borrower dealing with any security that was offered for this loan. Original
+documents held by the bank will be returned and any charge registered with a registry will be removed within
+30 days, as required by the Reserve Bank of India.</p>
+<p>Credit information companies will be updated in the next monthly submission.</p>
+<p><br/>For <span th:text="${bankName}">Bank</span><br/>Authorised signatory (system generated)</p>
+</body>
+</html>

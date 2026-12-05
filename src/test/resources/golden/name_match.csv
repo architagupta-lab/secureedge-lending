@@ -1,0 +1,13 @@
+# expected,actual,minScore,maxScore,why
+# Bands used by KYC (configurable): >= 90 auto-pass, 70-89 officer review, < 70 name mismatch.
+Ravi Kumar,RAVI KUMAR,100,100,case only
+Ravi Kumar,KUMAR RAVI,100,100,word order
+Mr. Ravi Kumar,RAVI KUMAR,100,100,honorific and punctuation
+Asha Verma,A VERMA,80,89,initial -> needs officer review
+Ravi Kumar Sharma,RAVI SHARMA,88,92,missing middle name
+Mohammad Irfan,MOHAMMED IRFAN,90,99,spelling variant
+Asha Verma,SURESH PRASAD SINGH,0,40,different person
+Ravi Kumar,RAVI,70,89,surname missing (UPI often returns first name only) -> officer review
+Priya,PRIYA,100,100,single name
+José Dsouza,JOSE D SOUZA,70,95,accents and split surname -> review or pass
+,RAVI KUMAR,0,0,empty input

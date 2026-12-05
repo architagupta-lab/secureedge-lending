@@ -1,0 +1,121 @@
+# SecureEdge Lending - single-server production / UAT stack.
+#   cd deploy && ./scripts/deploy.sh
+# Only the proxy publishes ports (80/443). Database and API are reachable only on the
+# internal Docker network. See docs/DEPLOYMENT.md.
+name: secureedge-lending
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "50m", max-file: "10" }
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in .env}
+      PGPASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
+      LENDING_OWNER_PASSWORD: ${LENDING_OWNER_PASSWORD:?set in .env}
+      LENDING_APP_PASSWORD: ${LENDING_APP_PASSWORD:?set in .env}
+      TZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # TCP + real query: fails during first-time init (socket-only) and until the lending DB exists
+      test: ["CMD-SHELL", "psql -h 127.0.0.1 -U postgres -d lending -tAc 'select 1' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    shm_size: 256mb
+    logging: *logging
+    networks: [backend]
+
+  api:
+    image: secureedge/lending-api:${APP_VERSION:-latest}
+    build: { context: .., dockerfile: Dockerfile }
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      # Uploads fail closed (DOC-104) until ClamAV has loaded its signatures; the API itself can start.
+      clamav: { condition: service_started }
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      DB_URL: jdbc:postgresql://db:5432/lending
+      DB_USERNAME: lending_app
+      DB_PASSWORD: ${LENDING_APP_PASSWORD}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
+      SPRING_FLYWAY_USER: lending_owner
+      SPRING_FLYWAY_PASSWORD: ${LENDING_OWNER_PASSWORD}
+      PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:?set in .env}
+      PII_HASH_KEY: ${PII_HASH_KEY:?set in .env}
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
+      JWT_ISSUER: https://${DOMAIN}
+      CORS_ALLOWED_ORIGINS: https://${DOMAIN}
+      VERIFY_EDGE_MODE: ${VERIFY_EDGE_MODE:-http}
+      VERIFY_EDGE_BASE_URL: ${VERIFY_EDGE_BASE_URL:-}
+      VERIFY_EDGE_API_KEY: ${VERIFY_EDGE_API_KEY:-}
+      BUREAU_MODE: ${BUREAU_MODE:-none}
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+      DOCUMENT_STORAGE_DIR: /var/lib/secureedge/documents
+      JAVA_OPTS: ${JAVA_OPTS:--XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError}
+    volumes:
+      - documents:/var/lib/secureedge/documents
+    logging: *logging
+    networks: [backend, frontend]
+
+  clamav:
+    # Antivirus for uploads (Blueprint 12.1). Needs ~1.5-2 GB RAM. Its freshclam updater needs outbound
+    # HTTPS to database.clamav.net, or point it at the bank's private mirror (docs/DEPLOYMENT.md).
+    image: clamav/clamav:1.4
+    restart: unless-stopped
+    volumes:
+      - clamav-db:/var/lib/clamav
+    logging: *logging
+    networks: [backend, updates]
+
+  web:
+    image: secureedge/lending-web:${APP_VERSION:-latest}
+    build: { context: "${WEB_SRC:-../../secureedge-lending-web}" }
+    restart: unless-stopped
+    logging: *logging
+    networks: [frontend]
+
+  proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on: [api, web]
+    environment:
+      DOMAIN: ${DOMAIN:?set in .env}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./nginx/templates:/etc/nginx/templates:ro
+      - ./nginx/40-reload-certs.sh:/docker-entrypoint.d/40-reload-certs.sh:ro
+      - certs:/etc/letsencrypt:ro
+      - acme:/var/www/certbot:ro
+    logging: *logging
+    networks: [frontend]
+
+  certbot:
+    image: certbot/certbot:v2.11.0
+    restart: unless-stopped
+    volumes:
+      - certs:/etc/letsencrypt
+      - acme:/var/www/certbot
+    # Renews certificates when they are within 30 days of expiry; the proxy reloads every 6h.
+    entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"]
+    logging: *logging
+
+volumes:
+  documents:
+  clamav-db:
+  pgdata:
+  certs:
+  acme:
+
+networks:
+  backend: { internal: true }
+  frontend:
+  # outbound-only network so ClamAV can download signature updates (backend has no internet access)
+  updates:

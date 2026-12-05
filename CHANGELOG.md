@@ -1,0 +1,257 @@
+# Changelog
+
+## 0.19.0 — 2026-12-02
+### Added
+- Communication layer `platform.communication` (Blueprint 16.4 – 16.7): journeys / steps (`com_journey`,
+  `com_journey_step`) with triggers DISBURSAL, DUE_MINUS_N, BOUNCE, DPD, PTP_BROKEN, CLOSURE and conditions
+  (auto-debit, high bounce-risk); messages (`com_message`) with dedupe key, window, expiry and outcome; calls
+  (`com_call`, bot and human, recording / transcript keys, retention, PTP, sentiment, conduct flags); conversations;
+  preferences / consents; pauses; payment links; frequency caps; approved templates and versioned scripts.
+- Seeded STANDARD journey implementing the whole 16.4 table; EOD #11 `ReminderJourneyJob` (replaces NotificationJob);
+  disbursal, NACH bounce, broken promise and closure trigger their steps (welcome e-mail with the KFS copy, NOC e-mail).
+- Guardrails (16.5): 08:00–19:00 hard window, per-customer caps, WhatsApp opt-in + Meta templates + 24 h session, DLT-only
+  SMS, signed e-mail unsubscribe, grievance officer on recovery messages, voice disclosure / opt-out / conduct-checked
+  maker-checker scripts, transcript conduct flags with ops alert, recording deletion after retention, no bot calls beyond
+  90 DPD, pause on dispute / complaint / "talk to a human", "stop calls", AI consent, PII-masked content, fallback channels.
+- Ports + mocks: `WhatsAppPort`, `VoicePort`, `PushPort`, `PaymentLinkPort`, e-mail attachments; `none` adapters for
+  production until providers are chosen; HMAC webhooks for WhatsApp, voice and payment links (receipt mode UPI).
+- AI (16.3) rule baselines: NACH_BOUNCE_PREDICTION, EMI_REMINDER_ORCHESTRATION, WHATSAPP_BOT, CALL_MONITORING; VOICE_AGENT
+  switch / consent / ASSIST hand-off.
+- Collections: bot promises recorded on the case (case opened if needed), call-back and dispute-review tasks, human calls
+  logged to `com_call`; reminders now come from the journey (collection reminder SMS retired).
+- UI: loan **Communication** tab (timeline, calls, conversations, payment links, preferences, pauses) and
+  **Administration → Communication** (journey steps, caps, scripts with maker-checker). `docs/COMMUNICATION.md`.
+### Changed
+- DPD 31–60 bucket is tele-calling + bot (Blueprint 16.4); field visits from DPD 61.
+- Recovery SMS templates (NACH_BOUNCED, EMI_MISSED, COLLECTION_REMINDER) carry the grievance officer (new DLT ids).
+- CORS allows PATCH (journey step edits).
+
+
+## 0.18.0 — 2026-12-02
+### Added
+- AI layer foundation (`platform.ai`, Blueprint 16 Phase A): `AiGateway`, all 35 `AiFeature`s (default OFF), modes
+  OFF / SHADOW / ASSIST / AUTO, scope resolution channel > branch / region > product > global, thresholds, allowed
+  hours, cost limit, DPDP consent for customer-facing features, prompt-injection check, PII masking for external
+  providers (Aadhaar always removed), inference log with model / prompt version, model registry, maker-checker switch
+  changes, kill switch, automatic OFF on error rate / cost with ops alert, human feedback, monitoring. `docs/AI.md`.
+- Blueprint 16.2 #15 sanction consistency check before eSign (built-in on-premise RULES provider): 26 checks across
+  the sanction, KFS record and the numbers printed in the sanction letter, KFS and agreement; AUTO blocks with
+  readable reasons (`DOCN-113`, durably audited).
+- UI: Administration → AI settings (switches, approvals, kill switch, monitoring); AI checks panel on applications
+  with correct / partly right / wrong feedback.
+
+## 0.17.0 — 2026-12-02
+### Added
+- SpotBugs + FindSecBugs gate in `mvn verify` (0 findings). 200 initial findings triaged: framework categories excluded
+  with reasons, 30 reviewed false positives excluded by class + method, real issues fixed. Gate proven to fail on a
+  planted `Math.abs(hashCode())`.
+- Focused Checkstyle gate (`config/checkstyle.xml`, validate phase): defects and coding rules rather than formatting.
+- `PiiLogMaskingTest.adversarialInputIsLinear` (ReDoS review of the log masker).
+### Fixed
+- KFS OTP hash comparison used the platform default charset; now UTF-8.
+- Mock CBS account number from `Math.abs(hashCode())` could be negative; `floorMod`.
+- 19 unused imports, 13 over-long lines; perf report printed with System.out (bypassed masking) - now logged.
+
+## 0.16.0 — 2026-12-02
+### Added
+- EOD performance harness `EodPerformanceTest` (tag `perf`, excluded from normal builds): one loan through the real
+  LOS flow, cloned N times with its own borrowers, 50 extra collection agents; times an ordinary day, a due day and
+  a month-end with every loan overdue. Results in `docs/PERFORMANCE.md`.
+- `LookupIndexIntegrationTest`: the build fails if a lookup column (`*_id`) has no index (exemptions need a reason).
+### Fixed
+- **Missing index on `lms_loan_account.customer_id`**: borrower-level IRACP classification scanned every loan per
+  borrower - quadratic (~10^10 row reads at 1 lakh loans; >10 min and still running, now 74 s). 21 other lookup
+  columns indexed (receipts by loan, allocations by receipt, LOS mandate / e-sign by application, ...).
+- Collection allocation queried every agent's coverage and load per case and counted all open cases each time
+  (quadratic): agent pool cached per minute, loads kept in memory during the run (841 s → 97 s for 1 lakh cases, 52 agents).
+- Result: EOD at 1 lakh loans - ordinary day 7.0 min, due day 14.1 min, worst-case month-end 15.7 min (target 2 h).
+
+## 0.15.0 — 2026-12-02
+### Added
+- JaCoCo coverage gate in `mvn verify` (Blueprint 14): ≥ 75% lines overall, ≥ 90% per financial-core package.
+- Tests: receipt guards and reversal edge cases (charge re-opened, NPA interest back to suspense), admin configuration
+  (products, branch hierarchy, masters, policy rules incl. unsafe / unknown expressions, users and password policy).
+  Coverage 86.9% → 90.7%.
+- Mandatory PII masking in logs (`logback-spring.xml`): masking converters replace %m / %msg / %message / %wEx, so every
+  line - including library messages and stack traces - masks PAN, Aadhaar, mobile, account numbers, e-mail and secrets.
+- JSON logs in UAT / prod (`MaskingJsonLayout`: @timestamp, level, logger, thread, traceId, message, stack); banner off.
+### Fixed
+- The business-date roll closed the old day and opened the next in two transactions; a request in between found no
+  current business date (seen as an outbox poller crash). Now one transaction.
+### Removed
+- `ReceiptService.systemReverse` - never called (late NACH returns after a success are not handled yet; listed as a gap).
+
+## 0.14.0 — 2026-12-02
+### Added
+- EOD #1 `EodPreCheckJob`: stops EOD while a CBS payout is pending; then locks the day - money postings refused
+  (`BAT-102`), outbox paused - until the date rolls; audited `POST /admin/eod/reopen`.
+- EOD failure alerts (`EodFailedEvent` → SMS to `OPS_ALERT_MOBILES`, e-mail to `OPS_ALERT_EMAILS`); `EmailPort` + mock.
+- EOD #11 `NotificationJob`: EMI reminder 3 days before due, missed-EMI SMS on DPD 1; window-bound SMS queue
+  (08:00-19:00 IST, mobile encrypted, idempotent).
+- EOD #9 companion `StaleDraftJob`: drafts untouched for 30 days cancelled (system reason STALE_DRAFT).
+- Runbook `docs/runbooks/eod-failure.md`; EOD page shows the lock and offers reopen with a reason.
+### Fixed
+- Sanction / rejection register and deviation report filtered real timestamps with business dates, dropping rows
+  whenever the business date and calendar differ (midnight EOD, holidays); they now filter by IST calendar date.
+
+## 0.13.0 — 2026-12-02
+### Added
+- `lms.reporting`: all Blueprint 13.2 reports as `ReportDefinition`s, preview + async CSV + audited download,
+  EOD #12 ReportSnapshotJob (rpt_loan_snapshot), month-end BureauReportingFileJob (CIC file), CRILC data.
+- Statement of account and interest certificate PDFs (`/loan-accounts/{id}/documents/{type}`); shared
+  `IndianFormat` for documents (KFS formatter delegates to it).
+- Architecture rule: read-only transactions must not write audit records.
+- UI: Reports page, SOA / interest certificate buttons on Loan 360; e2e `e2e-reports.mjs`.
+### Fixed
+- Report preview wrote audit inside a read-only transaction (PostgreSQL refuses nextval()).
+- Audit and agent-activity reports default to wall-clock IST dates, not the business date.
+- Loan numbers wrapped at "/" in PDFs; amounts in customer documents use Indian grouping.
+- Collection activities were time-stamped by the database clock while the recovery window and daily contact cap use
+  the application clock; they now share one clock (surfaced when the test clock and real date diverged).
+- Lifecycle test counted CBS calls of other tests' loans; now scoped to its own disbursal.
+
+## 0.12.0 — 2026-12-01
+### Added
+- Restructuring (maker-checker): capitalised overdue interest, interest-only months, new ROI / tenure, new schedule
+  version, RBI downgrade to sub-standard and monitoring-period upgrade block (`AssetClassifier`).
+- LOSS marking and technical write-off (maker-checker) with provision utilisation, interest-suspense reversal,
+  charge waiver, continued recovery (bad debts recovered).
+- Excess refund payout via the CBS outbox (idempotent handler).
+- UI: Restructure & NPA actions card, Refund button, status badges; e2e `e2e-restructure.mjs`.
+### Changed
+- Moratorium in restructuring is interest-only instalments (capitalising future interest would recognise unearned income).
+
+## 0.11.0 — 2026-12-01
+### Added
+- `lms.collection`: EOD #8 case allocation (least loaded, branch coverage), strategy by bucket with escalation and
+  legal-review task, activities and promise-to-pay (KEPT / BROKEN at EOD), field receipts, reassignment, reminder SMS.
+- RBI recovery-conduct guardrails: calls / visits / PTP / reminders only 08:00-19:00 IST (injectable `Clock`), daily
+  contact cap; agents see allocated cases only (LMS_LOAN:VIEW removed from COLLECTION_AGENT).
+- `UserApi.activeUsersWithRole`; dev users agent1, agent2, cmgr.
+- UI: My collection cases, Collections (manager), case screen; e2e `e2e-collection-cases.mjs`.
+### Fixed
+- Collection job failed for every 90+ DPD loan (untyped NULL parameter in SQL) - found by the full suite.
+- PTP query referenced a non-existent column; tests now assert every EOD completes so a failing job cannot hide.
+- A promise due today is settled at today's EOD, not a day late.
+
+## 0.10.0 — 2026-12-01
+### Added
+- `lms.servicing`: foreclosure quote (stored, valid on its date; RBI no-charge rule for floating-rate loans to
+  individuals), foreclosure, part-prepayment with reduce-EMI / reduce-tenure and new schedule version, `lms_modification`.
+- `lms.closure`: EOD LoanClosureJob and foreclosure closure, NOC PDF, mandate cancellation, 30-day document-release
+  tracking with delay compensation, excess-refund task, closure SMS.
+- `ForeclosureCalculator`, `EmiCalculator.tenureFor`, `DatedScheduleCalculator.continuing` with golden tests;
+  servicing integration test; UI prepay / foreclose card, closure panel, modifications tab.
+### Fixed
+- Prepayment charge was shown on the amount tendered but levied on the principal part; both now use the amount prepaid.
+- Closed loans showed future instalments as "Scheduled"; they now read "Closed".
+
+## 0.9.0 — 2026-12-01
+### Added
+- `lms.assetclassification`: IRACP borrower-level classification (EOD #7) from `cfg_asset_class_rule`, NPA ageing,
+  upgrade only on full clearance; NPA income reversal + interest suspense + cash-basis recognition; month-end
+  provisioning from `cfg_provision_rate` with GL; portfolio asset-quality API.
+- `AssetClassifier`, `ProvisionCalculator` with boundary / hand-computed tests; two-loan IRACP integration test.
+- UI: asset-class badge on Loan 360, Asset quality page.
+### Fixed
+- Provisioning catch-up decision changed during a run (it looked at rows the job itself writes), leaving later
+  loans without an as-of date. Now derived from EOD history only - stable and restart-safe (found on the dev
+  database upgrade, fixed by re-running the failed EOD).
+
+## 0.8.0 — 2026-12-01
+### Added
+- `lms.charges`: penal (late-payment, once per overdue instalment, EOD #5) and bounce charges from
+  `cfg_product_charge`, not capitalised, appropriated first.
+- NACH / AutoPay: EOD #3 presentation on the due date, re-presentation after N days, response ingestion
+  (SUCCESS → NACH receipt, BOUNCED → bounce charge + SMS), `NachPort` + mock; ops "NACH responses" screen.
+- Receipt reversal with maker-checker (ledger REVERSAL entries, GL reversed); system reversal hook.
+- EOD #10 GlPostingJob → `CbsPort.postJournal` (aggregated, balanced, idempotent per batch); column-level
+  grant so only the posted flag can change on the append-only GL.
+- UI: charges tile, Receipts tab (request / approve reversal), NACH tab; e2e `e2e-collections.mjs`; dev user `accounts`.
+### Changed
+- Receipts appropriate open charges first (Blueprint 5.3); tests updated accordingly.
+
+## 0.7.0 — 2026-12-01
+### Added
+- LMS Phase 4 core: `lms.loanaccount` (account from LOS handoff, immutable ledger, derived balances, dated
+  schedule with broken-period interest, EMI demand, daily accrual, DPD), `lms.disbursal` (beneficiary
+  re-verification, Idempotency-Key, CBS payout via outbox, LOS → DISBURSED), `lms.repayment` (receipts with
+  Blueprint 5.3 appropriation).
+- Platform: transactional outbox (`int_outbox`, SKIP LOCKED dispatcher, backoff), `CbsPort` + mock,
+  `platform.accounting` (balanced journals, GL code mapping), EOD runner (`bat_job_run`, `bat_job_error`,
+  advisory lock, holidays), SanctionExpiryJob.
+- `DatedScheduleCalculator`, `Appropriation` with golden tests; full loan-lifecycle integration test.
+- UI: Loan accounts list, Loan 360 (disburse, receipt, schedule, statement, DPD), End-of-day page.
+### Fixed
+- Outbox / EOD per-item work joined the outer transaction (one failure would roll back all) - now REQUIRES_NEW.
+- Beneficiary re-verification compared an enum with a String (always false) - caught by the lifecycle test.
+
+## 0.6.0 — 2026-12-01
+### Added
+- LOS stage 7 — `los.documentation`: sanction letter, KFS and loan agreement PDFs (Thymeleaf → OpenHTMLtoPDF,
+  bundled Noto Sans for ₹), KFS shown → OTP acceptance (time / IP / device), eSign with HMAC-verified
+  idempotent callback, e-NACH / UPI AutoPay mandate.
+- LOS stage 8 — `los.predisbursal`: checklist, condition clearing, READY_FOR_DISBURSAL + `ApplicationReadyForDisbursalEvent`.
+- `ScheduleCalculator` (last-instalment rounding) and `AprCalculator` with golden tests.
+- `platform.notification` (ntf_notification, DLT SMS templates); `SmsPort`, `EsignPort`, `MandatePort` + mocks;
+  dev-only endpoints for SMS and eSign simulation.
+- UI: documentation & KFS panel, pre-disbursal panel; e2e `e2e-closing.mjs`; dev user `ops` (operations).
+### Fixed
+- Integration-test support chose the antivirus adapter lazily; while clamd was starting this could leave no
+  scanner bean. Decided once now.
+
+## 0.5.0 — 2026-12-01
+### Added
+- LOS stage 5 — underwriting: `platform.rules` (versioned policy rules, safe expression engine, admin API),
+  `los.underwriting` (policy check, deviations L1–L3 with justification, appraisal note, submit, deviation decisions).
+- LOS stage 6 — sanction: `platform.workflow` (delegation matrix, wf_task inbox `/tasks/my`), `los.sanction`
+  (APPROVE / REJECT / SEND_BACK / RECOMMEND, terms lock, EMI + processing fee + GST, conditions, query
+  resolution, re-sanction, expiry).
+- Hard-reject policy rules evaluated at credit completion (reason code per rule).
+- `FeeCalculator` with golden tests; `cfg_product_charge` (processing fee).
+- UI: underwriting and sanction panels, "My tasks" inbox; dev users bm / rm / hocc (sanctioning authority).
+### Fixed
+- `UserApi.displayNames` returned an immutable map whose `get(null)` throws: any view with an undecided item
+  (e.g. a pending deviation) failed. Now always a HashMap; regression covered by the deviation tests.
+
+## 0.4.0 — 2026-11-30
+### Added
+- LOS stage 4 — credit assessment: `los.credit` module; consent, bureau pull with reuse, obligations,
+  collateral, eligibility + scorecard, hand-off to UNDERWRITING or auto-reject (`SCORECARD_REJECT`).
+- `CreditBureauPort` with mock and "none" adapters; `EligibilityCalculator`, reverse EMI; `ScorecardEngine`.
+- Config: `cfg_scorecard*` (STD_RETAIL v1), product `max_foir` / `max_ltv`; permissions `LOS_CREDIT:*`.
+- docs/REQUIREMENTS_TRACEABILITY.md: every blueprint requirement with status and evidence.
+- Test helper `LosJourney` drives an application through all built stages.
+- UI: credit assessment panel; web e2e `e2e-credit.mjs`.
+### Fixed
+- Dev seed now sets product FOIR/LTV itself (repeatable seed runs after versioned migrations on a fresh DB).
+
+## 0.3.0 — 2026-11-30
+### Added
+- LOS stage 3 — documents: `platform.document` + `los.documents` modules, `doc_document`, `cfg_document_checklist`.
+- ClamAV adapter (clamd INSTREAM, fail closed) and encrypted filesystem storage behind integration ports.
+- Upload / verify / reject / download / complete APIs; permissions `LOS_DOC:UPLOAD|VERIFY|COMPLETE`.
+- `AuditApi.recordSecurityEvent` for events that must survive a rolled-back action.
+- Deployment: `clamav` service, `documents` volume, nginx 12m body + JSON 413, backups include documents.
+- UI: documents panel; accessible user-menu label; `api.upload` / `api.download` helpers.
+
+## 0.2.0 — 2026-11-30
+### Added
+- LOS stage 2 — KYC: `los.kyc` module, `platform.integration` module (Verify Edge port, HTTP + mock adapters, `int_api_log`).
+- Automatic PAN checks after submit; officer review with maker-checker; complete KYC; reject with reason.
+- Name matching (Jaro-Winkler, initials, honorifics, word order) with golden tests.
+- Permissions `LOS_KYC:RUN`, `LOS_KYC:DECIDE`, `LOS_KYC:COMPLETE`, `LOS_APPLICATION:REJECT`.
+- UI: KYC & verification panel, bank-details and review dialogs; rejection reason in summary.
+### Changed
+- Production profile defaults Verify Edge to `http` and fails fast without a base URL.
+- UI logout clears the local session before calling the server (logout can no longer be lost).
+- UI shows stage-change messages only together with the refreshed application.
+
+## 0.1.0 — 2026-11-30
+### Added
+- Platform foundation: common, audit, batch (business date), masters, product, customer, user, security modules.
+- LOS application capture: draft, auto-save, co-applicant/guarantor, duplicate check, submit, cancel, search, 360 view.
+- Branch administration API (`ADMIN_MASTERS:MANAGE`).
+- Production deployment kit: Docker images, compose stack with TLS proxy and certbot, operational scripts.
+- DB hardening: schema owner vs DML-only app user; append-only audit tables.
+- CI workflow (tests, architecture gate, shellcheck, Docker build, OWASP report).

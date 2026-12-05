@@ -1,0 +1,50 @@
+<html xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"/>
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm;
+          @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #888; } }
+  body { font-family: "Noto Sans"; font-size: 9.5pt; color: #1F2430; line-height: 1.4; }
+  h1 { font-size: 15pt; margin: 0 0 2mm 0; color: #D81F2C; }
+  h2 { font-size: 11pt; margin: 5mm 0 2mm 0; border-bottom: 1px solid #ECEEF3; padding-bottom: 1mm; }
+  .brand { font-weight: 700; font-size: 12pt; }
+  .muted { color: #6B7280; font-size: 8.5pt; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { border: 1px solid #DADDE5; padding: 1.6mm 2mm; vertical-align: top; }
+  th { background: #F4F5F9; text-align: left; font-weight: 700; }
+  .num { text-align: right; }
+  .key td:first-child { width: 58%; }
+  .big { font-size: 11pt; font-weight: 700; }
+  .box { border: 1px solid #F0424F; padding: 3mm; margin-top: 3mm; }
+</style>
+</head>
+<body>
+<p class="brand" th:text="${bank.name()}">Bank</p>
+<h1>Loan agreement</h1>
+<p class="muted">Template v1 - the bank's legal team must replace these clauses with its approved agreement text
+(file: templates/documents/loan_agreement.html). Figures below are filled from the sanction.</p>
+<p>This agreement is made on <span th:text="${date}">date</span> at <span th:text="${branch.name()}">branch</span> between
+<b th:text="${bank.name()}">Bank</b> ("the Lender") and <b th:text="${customer.name()}">Name</b>, CIF
+<span th:text="${customer.cifNo()}">CIF</span> ("the Borrower").</p>
+<h2>1. Loan</h2>
+<p>The Lender agrees to lend <b th:text="${fmt.inr(terms.amount())}">0</b> under sanction
+<span th:text="${terms.sanctionNo()}">SAN</span> for <span th:text="${terms.tenureMonths()}">0</span> months at
+<span th:text="${#numbers.formatDecimal(terms.roi(), 1, 2)}">0</span>% per annum on a reducing balance.</p>
+<h2>2. Repayment</h2>
+<p>The Borrower shall repay in <span th:text="${terms.tenureMonths()}">0</span> equated monthly instalments of
+<b th:text="${fmt.inr(terms.emi())}">0</b> through the registered mandate, as per the schedule in the Key Fact Statement.</p>
+<h2>3. Charges</h2>
+<p>Processing fee <span th:text="${fmt.inr(terms.processingFee())}">0</span> plus GST
+<span th:text="${fmt.inr(terms.feeGst())}">0</span>. No charge other than those in the Key Fact Statement and the
+schedule of charges shall be levied. Penal charges, if any, are not capitalised.</p>
+<h2>4. Key Fact Statement</h2>
+<p>The Borrower confirms having received, read and accepted the Key Fact Statement (APR
+<span th:text="${#numbers.formatDecimal(apr, 1, 2) + '%'}">0%</span>) before signing this agreement.</p>
+<h2>5. Cooling-off</h2>
+<p>The Borrower may exit within <span th:text="${bank.coolingOffDays()}">3</span> days of disbursal by repaying the
+principal and the proportionate APR without penalty.</p>
+<h2>6. Grievances</h2>
+<p><span th:text="${bank.grievanceOfficer()}">GRO</span> · <span th:text="${bank.grievancePhone()}">phone</span> ·
+<span th:text="${bank.grievanceEmail()}">email</span></p>
+<p><br/>Signed electronically by the Borrower using Aadhaar eSign.</p>
+</body>
+</html>

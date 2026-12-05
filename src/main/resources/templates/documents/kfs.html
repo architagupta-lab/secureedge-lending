@@ -1,0 +1,75 @@
+<html xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"/>
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm;
+          @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #888; } }
+  body { font-family: "Noto Sans"; font-size: 9.5pt; color: #1F2430; line-height: 1.4; }
+  h1 { font-size: 15pt; margin: 0 0 2mm 0; color: #D81F2C; }
+  h2 { font-size: 11pt; margin: 5mm 0 2mm 0; border-bottom: 1px solid #ECEEF3; padding-bottom: 1mm; }
+  .brand { font-weight: 700; font-size: 12pt; }
+  .muted { color: #6B7280; font-size: 8.5pt; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { border: 1px solid #DADDE5; padding: 1.6mm 2mm; vertical-align: top; }
+  th { background: #F4F5F9; text-align: left; font-weight: 700; }
+  .num { text-align: right; }
+  .key td:first-child { width: 58%; }
+  .big { font-size: 11pt; font-weight: 700; }
+  .box { border: 1px solid #F0424F; padding: 3mm; margin-top: 3mm; }
+</style>
+</head>
+<body>
+<p class="brand" th:text="${bank.name()}">Bank</p>
+<p class="muted" th:text="${bank.address()}">Address</p>
+<h1>Key Fact Statement</h1>
+<p class="muted">Part 1 - Interest rate and fees/charges. Application <span th:text="${app.applicationNo()}">APP</span>,
+sanction <span th:text="${terms.sanctionNo()}">SAN</span>, dated <span th:text="${date}">date</span>.
+Borrower: <b th:text="${customer.name()}">Name</b> (CIF <span th:text="${customer.cifNo()}">CIF</span>).</p>
+
+<table class="key">
+  <tr><th colspan="2">Loan</th></tr>
+  <tr><td>1. Loan amount sanctioned</td><td class="num big" th:text="${fmt.inr(terms.amount())}">0</td></tr>
+  <tr><td>2. Loan term (months)</td><td class="num" th:text="${terms.tenureMonths()}">0</td></tr>
+  <tr><td>3. Interest rate (% p.a.) and type</td><td class="num"><span th:text="${#numbers.formatDecimal(terms.roi(), 1, 2)}">0</span>% · <span th:text="${product.interestType()}">FIXED</span>, reducing balance</td></tr>
+  <tr><td>4. Number of instalments / instalment amount (EMI)</td><td class="num"><span th:text="${terms.tenureMonths()}">0</span> monthly instalments of <b th:text="${fmt.inr(terms.emi())}">0</b> (last instalment <span th:text="${fmt.money(lastInstalment.emi())}">0</span>)</td></tr>
+  <tr><th colspan="2">Fees and charges payable to the lender</th></tr>
+  <tr><td>5. Processing fee</td><td class="num" th:text="${fmt.inr(terms.processingFee())}">0</td></tr>
+  <tr><td>6. GST on processing fee</td><td class="num" th:text="${fmt.inr(terms.feeGst())}">0</td></tr>
+  <tr><td>7. Total upfront charges (5 + 6)</td><td class="num" th:text="${fmt.inr(upfront)}">0</td></tr>
+  <tr><th colspan="2">Total cost</th></tr>
+  <tr><td>8. Net disbursed amount (1 - 7)</td><td class="num big" th:text="${fmt.inr(net)}">0</td></tr>
+  <tr><td>9. Total interest payable over the term</td><td class="num" th:text="${fmt.inr(totalInterest)}">0</td></tr>
+  <tr><td>10. Total amount to be paid by the borrower (principal + interest + charges)</td><td class="num big" th:text="${fmt.inr(totalPayable)}">0</td></tr>
+  <tr><td>11. Annual Percentage Rate (APR) - effective all-in annual rate</td><td class="num big" th:text="${#numbers.formatDecimal(apr, 1, 2) + '%'}">0%</td></tr>
+</table>
+
+<div class="box">
+  <b>Why the APR is higher than the interest rate:</b> it includes the upfront charges, because you receive
+  <span th:text="${fmt.inr(net)}">net</span> but repay instalments calculated on <span th:text="${fmt.inr(terms.amount())}">amount</span>.
+  No charge that is not shown in this KFS can be collected from you.
+</div>
+
+<h2>Part 2 - Other qualitative information</h2>
+<table class="key">
+  <tr><td>Cooling-off / look-up period</td><td><span th:text="${bank.coolingOffDays()}">3</span> days from disbursal: you may exit by repaying the principal and the proportionate APR, without any penalty.</td></tr>
+  <tr><td>Contingent charges (bounce, penal charges, foreclosure)</td><td>As per the schedule of charges of the product. Penal charges are not capitalised into principal or interest.</td></tr>
+  <tr><td>Recovery</td><td>Recovery agents follow the bank's Fair Practices Code; calls only between 08:00 and 19:00.</td></tr>
+  <tr><td>Grievance redressal officer</td><td><span th:text="${bank.grievanceOfficer()}">GRO</span> · <span th:text="${bank.grievancePhone()}">phone</span> · <span th:text="${bank.grievanceEmail()}">email</span></td></tr>
+  <tr><td>Disbursal</td><td>Only to the borrower's own bank account verified by the bank.</td></tr>
+</table>
+
+<h2>Illustrative repayment schedule</h2>
+<table>
+  <tr><th class="num">#</th><th class="num">Opening principal</th><th class="num">Interest</th><th class="num">Principal</th><th class="num">Instalment</th><th class="num">Closing principal</th></tr>
+  <tr th:each="i : ${schedule}">
+    <td class="num" th:text="${i.number()}">1</td>
+    <td class="num" th:text="${fmt.money(i.opening())}">0</td>
+    <td class="num" th:text="${fmt.money(i.interest())}">0</td>
+    <td class="num" th:text="${fmt.money(i.principal())}">0</td>
+    <td class="num" th:text="${fmt.money(i.emi())}">0</td>
+    <td class="num" th:text="${fmt.money(i.closing())}">0</td>
+  </tr>
+</table>
+<p class="muted">Computed on a monthly reducing balance from the first instalment date; the final instalment adjusts for rounding.
+The actual schedule is generated on disbursal (broken-period interest, if any, is shown separately).</p>
+</body>
+</html>

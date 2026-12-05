@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SpotBugs + FindSecBugs exclusions. Every entry is either a category that does not apply to this kind of code, or a
+  specific finding that was reviewed (class + method). New findings of the same type elsewhere still fail the build.
+  Reviewed 2026-12-02 (0.17.0).
+-->
+<FindBugsFilter>
+    <!-- Spring proxies -->
+    <Match><Class name="~.*\$\$SpringCGLIB.*"/></Match>
+
+    <!-- Category: Spring-injected collaborators and immutable records hold references by design. -->
+    <Match><Bug pattern="EI_EXPOSE_REP,EI_EXPOSE_REP2"/></Match>
+    <!-- Category: finalizer attack - not applicable to Spring-managed beans and JPA entities (no finalizers, Java 21). -->
+    <Match><Bug pattern="CT_CONSTRUCTOR_THROW"/></Match>
+    <!-- Category: defaulting in @ConfigurationProperties record constructors (x = x == null ? 5 : x). -->
+    <Match><Class name="~.*Properties"/><Bug pattern="BX_UNBOXING_IMMEDIATELY_REBOXED"/></Match>
+    <!-- Category: JPA entity fields written by Hibernate via reflection. EligibilityRecord.dscr is a reserved column -
+         DSCR for business loans is not computed yet (traceability gap). -->
+    <Match><Class name="in.secureedge.lending.platform.user.model.Permission"/><Bug pattern="UWF_UNWRITTEN_FIELD"/></Match>
+    <Match><Class name="in.secureedge.lending.los.credit.model.EligibilityRecord"/><Bug pattern="UWF_UNWRITTEN_FIELD"/></Match>
+
+    <!-- Reviewed: JdbcTemplate.queryForObject is @Nullable, but these queries are count(*) / nextval() / coalesce(...)
+         and cannot return null; AssetQualityJobs.asOf returns null on purpose (no provisioning date - items() is empty). -->
+    <Match>
+        <Bug pattern="NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE"/>
+        <Or>
+            <And><Class name="in.secureedge.lending.lms.assetclassification.config.AssetQualityJobs$2"/><Method name="asOf"/></And>
+            <And><Class name="in.secureedge.lending.lms.assetclassification.service.AssetQualityService"/><Method name="provision"/></And>
+            <And><Class name="in.secureedge.lending.lms.assetclassification.service.NpaActionService"/><Method name="approve"/></And>
+            <And><Class name="in.secureedge.lending.lms.closure.service.ClosureService"/><Method name="close"/></And>
+            <And><Class name="in.secureedge.lending.lms.closure.service.RefundService"/><Method name="request"/></And>
+            <And><Class name="in.secureedge.lending.lms.collection.service.CollectionService"/><Method name="~recordActivity|settlePromises"/></And>
+            <And><Class name="in.secureedge.lending.lms.loanaccount.service.LoanAccountService"/><Method name="createFromHandoff"/></And>
+            <And><Class name="in.secureedge.lending.lms.repayment.service.ReceiptService"/><Method name="~post|reverse"/></And>
+            <And><Class name="in.secureedge.lending.platform.batch.service.EodRunner"/><Method name="~run|reopenDay"/></And>
+            <!-- storage path is base/aa/bb/key: getParent() is never null -->
+            <And><Class name="in.secureedge.lending.platform.integration.client.storage.EncryptedFileSystemStorageAdapter"/><Method name="put"/></And>
+        </Or>
+    </Match>
+
+    <!-- Reviewed: report SQL concatenates only (a) branch ids from the server-side DataScopeService (Long values, never
+         request input) and (b) constant fragments; every user-supplied value (dates, codes) is a bound parameter. -->
+    <Match>
+        <Class name="~in\.secureedge\.lending\.lms\.reporting\.config\.BlueprintReports.*"/>
+        <Bug pattern="SQL_INJECTION_SPRING_JDBC,VA_FORMAT_STRING_USES_NEWLINE"/>
+    </Match>
+
+    <!-- Reviewed: policy-rule SpEL is parsed only by the locked-down SafeExpressionEvaluator (no T(), new, @, #, method
+         calls, indexing, assignment, string literals; read-only context) - 17 attack tests in SafeExpressionEvaluatorTest. -->
+    <Match><Class name="in.secureedge.lending.platform.rules.model.SafeExpressionEvaluator"/><Bug pattern="SPEL_INJECTION"/></Match>
+
+    <!-- Reviewed: stateless REST API authenticated by a bearer token in the Authorization header - no cookie session, so
+         CSRF does not apply. Re-enable CSRF if the httpOnly-cookie BFF option in ADR 0003 is ever adopted. -->
+    <Match><Class name="in.secureedge.lending.platform.security.config.SecurityConfig"/><Bug pattern="SPRING_CSRF_PROTECTION_DISABLED"/></Match>
+
+    <!-- Reviewed: clamd INSTREAM on the private Docker network / localhost (deploy/docker-compose.prod.yml); clamd has no TLS. -->
+    <Match><Class name="in.secureedge.lending.platform.integration.client.clamav.ClamAvAdapter"/><Bug pattern="UNENCRYPTED_SOCKET"/></Match>
+
+    <!-- Reviewed: PiiLogMasker patterns are anchored on literal keywords with no nested quantifiers - linear time;
+         proven by PiiLogMaskingTest.adversarialInputIsLinear. -->
+    <Match><Class name="in.secureedge.lending.platform.common.logging.PiiLogMasker"/><Bug pattern="REDOS"/></Match>
+
+    <!-- Reviewed (JDK 25 / SpotBugs 4.9 upgrade): X-Trace-Id is echoed only after matching ^[A-Za-z0-9-]{6,64}$,
+         so it can never contain CR/LF - header splitting is impossible; otherwise a generated UUID is used. -->
+    <Match><Class name="in.secureedge.lending.platform.common.filter.TraceIdFilter"/><Bug pattern="HRS_REQUEST_PARAMETER_TO_HTTP_HEADER"/></Match>
+</FindBugsFilter>

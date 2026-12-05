@@ -1,0 +1,6 @@
+# principal,rate,months,emi,fee,gst,expTotalInterest,expLastEmi,expLastPrincipal,expFirstInterest,expFirstPrincipal,expApr
+# independent 50-digit decimal computation; EMI already rounded to the rupee (NEAREST_RUPEE products)
+300000,11.5,36,9893,4500,810,56139.50,9884.50,9790.67,2875.00,7018.00,12.74
+300000,12.5,36,10036,4500,810,61299.78,10039.78,9936.28,3125.00,6911.00,13.75
+100000,12,12,8885,1500,270,6618.46,8883.46,8795.50,1000.00,7885.00,15.41
+2500000,8.75,240,22093,15000,2700,2802169.72,21942.72,21783.88,18229.17,3863.83,8.85

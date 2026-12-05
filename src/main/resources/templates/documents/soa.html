@@ -1,0 +1,33 @@
+<html xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"/>
+<style>
+  @page { size: A4; margin: 16mm 14mm; @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #888; } }
+  body { font-family: "Noto Sans"; font-size: 9pt; color: #1F2430; }
+  h1 { font-size: 14pt; color: #D81F2C; margin: 4mm 0 3mm 0; }
+  .brand { font-weight: 700; font-size: 12pt; }
+  .muted { color: #6B7280; font-size: 8.5pt; }
+  .nb { white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { border: 1px solid #DADDE5; padding: 1.4mm 1.8mm; }
+  th { background: #F4F5F9; text-align: left; }
+  .num { text-align: right; }
+</style>
+</head><body>
+<p class="brand" th:text="${bankName}">Bank</p>
+<p class="muted"><span th:text="${branch}">Branch</span> · generated <span th:text="${today}">date</span></p>
+<h1>Statement of account</h1>
+<p>Loan <b class="nb" th:text="${loan.loanNo()}">LN</b> · <span th:text="${customerName}">Name</span> (CIF <span th:text="${cif}">CIF</span>) ·
+period <span th:text="${from == null ? 'from disbursal' : from}">from</span> to <span th:text="${to}">to</span></p>
+<p>Sanctioned <span th:text="${fmt.inr(loan.sanctionedAmount())}">0</span> · ROI <span th:text="${loan.roi()}">0</span>% · EMI <span th:text="${fmt.inr(loan.emi())}">0</span> · status <span th:text="${loan.status()}">S</span></p>
+<table>
+  <tr><th>Value date</th><th>Transaction</th><th>Component</th><th class="num">Debit</th><th class="num">Credit</th><th>Reference</th></tr>
+  <tr th:each="e : ${entries}">
+    <td class="nb" th:text="${e.get('value_date')}">d</td><td th:text="${e.get('txn_type')}">t</td><td th:text="${e.get('component')}">c</td>
+    <td class="num" th:text="${e.get('dr_cr') == 'DR' ? fmt.inr(e.get('amount')) : ''}">0</td>
+    <td class="num" th:text="${e.get('dr_cr') == 'CR' ? fmt.inr(e.get('amount')) : ''}">0</td>
+    <td th:text="${e.get('ref_no')}">r</td>
+  </tr>
+</table>
+<p>Principal outstanding <b th:text="${fmt.inr(balances.principalOutstanding())}">0</b> · interest due <b th:text="${fmt.inr(balances.interestDue())}">0</b> ·
+charges due <b th:text="${fmt.inr(balances.chargesDue())}">0</b> · excess held <b th:text="${fmt.inr(balances.excess())}">0</b></p>
+<p class="muted">Debits increase what is owed; credits reduce it. System generated statement - no signature required.</p>
+</body></html>

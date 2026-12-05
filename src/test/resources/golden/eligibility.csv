@@ -1,0 +1,6 @@
+# name,income,existingEmis,maxFoir,rate,months,requested,productMax,secured,collateral,maxLtv,expProposedEmi,expFoir,expMaxEmi,expIncomeBased,expEligible,expLimitedBy,expLtv
+salaried_ok,90000,8000,0.50,11.5,48,400000,2500000,false,,,10435.60,0.2048,37000.00,1418221,400000,REQUESTED,
+income_limited,40000,12000,0.50,11.5,36,600000,2500000,false,,,19785.60,0.7946,8000.00,242600,242600,INCOME,
+no_headroom,30000,16000,0.50,11.5,36,200000,2500000,false,,,6595.20,0.7532,0.00,0,0,INCOME,
+home_ltv_cap,200000,10000,0.60,8.75,240,9000000,50000000,true,10000000,0.80,79533.96,0.4477,110000.00,12447512,8000000,LTV,0.9000
+product_cap,500000,0,0.50,11.5,60,3000000,2500000,false,,,65977.82,0.1320,250000.00,11367456,2500000,PRODUCT_MAX,

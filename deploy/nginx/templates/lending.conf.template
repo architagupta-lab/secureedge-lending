@@ -1,0 +1,108 @@
+# SecureEdge Lending edge proxy. ${DOMAIN} is substituted at container start.
+# TLS 1.2+, HSTS, security headers, rate limits (Blueprint 12.1). /api -> Spring Boot, / -> SPA.
+
+limit_req_zone $binary_remote_addr zone=login:10m rate=10r/m;
+limit_req_zone $binary_remote_addr zone=public:10m rate=30r/m;
+limit_req_zone $binary_remote_addr zone=api:20m rate=20r/s;
+limit_req_status 429;
+
+server_tokens off;
+
+upstream lending_api { server api:8080; keepalive 32; }
+upstream lending_web { server web:8080; }
+
+# ---- HTTP: ACME challenge + redirect --------------------------------------
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${DOMAIN};
+
+    location /.well-known/acme-challenge/ { root /var/www/certbot; }
+    location / { return 301 https://$host$request_uri; }
+}
+
+# ---- HTTPS ---------------------------------------------------------------
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_prefer_server_ciphers off;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    # 10 MB documents + multipart overhead (Spring enforces the exact 10 MB limit and answers DOC-102)
+    client_max_body_size 12m;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    # $http_host keeps a non-standard port (e.g. :8443) so Spring's same-origin / CORS check matches
+    # what the browser sends in the Origin header.
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Host $http_host;
+    proxy_set_header X-Forwarded-Port $server_port;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_read_timeout 60s;
+    # Upstream apps also send these; hide them so each header appears exactly once.
+    proxy_hide_header X-Content-Type-Options;
+    proxy_hide_header X-Frame-Options;
+    proxy_hide_header Strict-Transport-Security;
+
+    # Rate-limit and gateway errors use the same JSON envelope as the API (Blueprint 7.6).
+    error_page 413 = @too_large;
+    error_page 429 = @rate_limited;
+    error_page 502 503 504 = @unavailable;
+    location @too_large {
+        default_type application/json;
+        return 413 '{"success":false,"code":"DOC-102","message":"File is larger than the 10 MB limit","data":null,"errors":[]}';
+    }
+    location @rate_limited {
+        default_type application/json;
+        add_header Retry-After 60 always;
+        return 429 '{"success":false,"code":"RATE_LIMITED","message":"Too many requests. Please wait a minute and try again.","data":null,"errors":[]}';
+    }
+    location @unavailable {
+        default_type application/json;
+        return 503 '{"success":false,"code":"SERVICE_UNAVAILABLE","message":"The service is temporarily unavailable. Please try again shortly.","data":null,"errors":[]}';
+    }
+
+    # Brute-force protection on login / token refresh
+    location ~ ^/api/v1/auth/(login|refresh)$ {
+        limit_req zone=login burst=5 nodelay;
+        proxy_pass http://lending_api;
+    }
+
+    # Public, unauthenticated endpoint
+    location = /api/v1/los/emi-calculator {
+        limit_req zone=public burst=10 nodelay;
+        proxy_pass http://lending_api;
+    }
+
+    location /api/ {
+        limit_req zone=api burst=40 nodelay;
+        proxy_pass http://lending_api;
+    }
+
+    # Swagger only exists outside prod; harmless to route (Spring returns 401/404 in prod).
+    location ~ ^/(swagger-ui|v3/api-docs) { proxy_pass http://lending_api; }
+
+    # Actuator is never exposed publicly; monitoring scrapes api:8080 on the internal network.
+    location /actuator/ { return 404; }
+
+    location / {
+        proxy_pass http://lending_web;
+    }
+}

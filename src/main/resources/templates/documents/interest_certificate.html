@@ -1,0 +1,29 @@
+<html xmlns:th="http://www.thymeleaf.org"><head><meta charset="UTF-8"/>
+<style>
+  @page { size: A4; margin: 16mm 14mm; @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #888; } }
+  body { font-family: "Noto Sans"; font-size: 9pt; color: #1F2430; }
+  h1 { font-size: 14pt; color: #D81F2C; margin: 4mm 0 3mm 0; }
+  .brand { font-weight: 700; font-size: 12pt; }
+  .muted { color: #6B7280; font-size: 8.5pt; }
+  .nb { white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { border: 1px solid #DADDE5; padding: 1.4mm 1.8mm; }
+  th { background: #F4F5F9; text-align: left; }
+  .num { text-align: right; }
+</style>
+</head><body>
+<p class="brand" th:text="${bankName}">Bank</p>
+<p class="muted"><span th:text="${branch}">Branch</span> · <span th:text="${today}">date</span></p>
+<h1>Interest certificate - financial year <span th:text="${fyLabel}">FY</span></h1>
+<p>This is to certify that <b th:text="${customerName}">Name</b> (CIF <span th:text="${cif}">CIF</span>) has paid the following
+on loan account <b class="nb" th:text="${loan.loanNo()}">LN</b> (<span th:text="${loan.productCode()}">product</span>) between
+<span class="nb" th:text="${from}">from</span> and <span class="nb" th:text="${to}">to</span>:</p>
+<table>
+  <tr><th>Component</th><th class="num">Amount paid</th></tr>
+  <tr><td>Principal</td><td class="num" th:text="${fmt.inr(principalPaid)}">0</td></tr>
+  <tr><td>Interest</td><td class="num" th:text="${fmt.inr(interestPaid)}">0</td></tr>
+</table>
+<p>Amounts are on a cash-paid basis and exclude charges. Whether any amount qualifies for a tax deduction depends on the
+loan's purpose and the borrower's eligibility under the Income-tax Act.</p>
+<p><br/>For <span th:text="${bankName}">Bank</span><br/>Authorised signatory (system generated)</p>
+</body></html>

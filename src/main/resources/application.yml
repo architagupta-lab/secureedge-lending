@@ -1,0 +1,185 @@
+# Shared configuration. Secrets ALWAYS come from environment variables (Vault in prod).
+# Profiles: local (developer laptop), dev, uat, prod. See docs/CONFIGURATION.md.
+spring:
+  application:
+    name: secureedge-lending
+  profiles:
+    default: local
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/lending}
+    username: ${DB_USERNAME:lending}
+    password: ${DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:20}
+      connection-timeout: 10000
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # schema is owned by Flyway only
+    properties:
+      hibernate:
+        jdbc.time_zone: UTC
+        jdbc.batch_size: 50
+        order_inserts: true
+        order_updates: true
+  flyway:
+    locations: classpath:db/migration/platform,classpath:db/migration/los,classpath:db/migration/lms,classpath:db/callback
+    baseline-on-migrate: false
+    # UAT/prod: migrations run as the schema owner while the app connects as a DML-only user.
+    # Set SPRING_FLYWAY_USER / SPRING_FLYWAY_PASSWORD there (see deploy/docker-compose.prod.yml).
+    # Do NOT add "user: ${...:}" here: an empty value overrides the datasource user.
+  jackson:
+    time-zone: UTC
+    serialization:
+      write-dates-as-timestamps: false
+    deserialization:
+      fail-on-unknown-properties: false
+    default-property-inclusion: non_absent
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+  modulith:
+    # Only packages annotated with @ApplicationModule are modules, so platform/los/lms can nest them.
+    detection-strategy: explicitly-annotated
+    events:
+      republish-outstanding-events-on-restart: true
+
+server:
+  port: ${SERVER_PORT:8080}
+  forward-headers-strategy: framework   # trust X-Forwarded-* from the Nginx reverse proxy
+  error:
+    include-stacktrace: never
+    include-message: never
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    enabled: false
+
+secureedge:
+  crypto:
+    pii-key: ${PII_ENCRYPTION_KEY:}
+    hash-key: ${PII_HASH_KEY:}
+  security:
+    jwt:
+      secret: ${JWT_SECRET:}
+      issuer: ${JWT_ISSUER:secureedge-lending}
+      access-token-ttl: 15m
+      refresh-token-ttl: 8h
+    cors:
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+    password:
+      min-length: 8
+      max-age-days: 90
+      history-size: 5
+      max-failed-attempts: 5
+      lock-minutes: 30
+
+  integration:
+    verify-edge:
+      # mock = deterministic stand-in (see MockVerifyEdgeAdapter); http = real Verify Edge
+      mode: ${VERIFY_EDGE_MODE:mock}
+      base-url: ${VERIFY_EDGE_BASE_URL:}
+      api-key: ${VERIFY_EDGE_API_KEY:}
+      connect-timeout: 5s
+      read-timeout: 30s
+      retries: 2
+      retry-backoff: 500ms
+    bureau:
+      mode: ${BUREAU_MODE:mock}
+    sms:
+      mode: ${SMS_MODE:mock}
+    esign:
+      mode: ${ESIGN_MODE:mock}
+      callback-secret: ${ESIGN_CALLBACK_SECRET:dev-esign-callback-secret}
+      validity: 15m
+    mandate:
+      mode: ${MANDATE_MODE:mock}
+    nach:
+      mode: ${NACH_MODE:mock}
+    email:
+      mode: ${EMAIL_MODE:mock}      # sponsor bank adapter per bank
+    whatsapp:                       # WhatsApp Business API through the bank's BSP (Blueprint 16.4)
+      mode: ${WHATSAPP_MODE:mock}
+      callback-secret: ${WHATSAPP_CALLBACK_SECRET:dev-whatsapp-callback-secret}
+    voice:                          # voice / AI calling-agent provider
+      mode: ${VOICE_MODE:mock}
+      callback-secret: ${VOICE_CALLBACK_SECRET:dev-voice-callback-secret}
+    push:
+      mode: ${PUSH_MODE:mock}
+    payment-link:                   # UPI payment links (payment aggregator / sponsor bank)
+      mode: ${PAYMENT_LINK_MODE:mock}
+      callback-secret: ${PAYMENT_LINK_CALLBACK_SECRET:dev-paylink-callback-secret}
+      vpa: ${PAYMENT_LINK_VPA:loans@secureedge}
+    cbs:
+      mode: ${CBS_MODE:mock}       # real CBS adapter per bank (decision 15.3b)   # mock | none ; real bureau adapters added once the bank chooses (Blueprint 15.3)
+    antivirus:
+      mode: ${ANTIVIRUS_MODE:clamav}   # clamav | none (laptops without clamd only)
+      host: ${CLAMAV_HOST:localhost}
+      port: ${CLAMAV_PORT:3310}
+      timeout: 30s
+    storage:
+      directory: ${DOCUMENT_STORAGE_DIR:./data/documents}
+  documents:
+    max-size-bytes: 10485760
+  bank:
+    # Printed on KFS / letters. Set the bank's real values per environment.
+    name: ${BANK_NAME:SecureEdge Demo Bank}
+    address: ${BANK_ADDRESS:Head Office, Patna, Bihar}
+    grievance-officer: ${GRIEVANCE_OFFICER:Grievance Redressal Officer}
+    grievance-phone: ${GRIEVANCE_PHONE:1800-000-0000}
+    grievance-email: ${GRIEVANCE_EMAIL:grievance@example.com}
+    cooling-off-days: 3
+    otp-validity-minutes: 10
+  notification:
+    window-start: "08:00"      # customer messages only 08:00-19:00 IST (Blueprint 16.5)
+    window-end: "19:00"
+    dispatch-cron: "0 */15 * * * *"
+  communication:
+    # Blueprint 16.4-16.7. Journeys, caps, templates and scripts are data (Administration > Communication).
+    dispatch-cron: "0 */5 * * * *"          # queued journey messages; each goes out only inside its window
+    recording-retention-days: ${CALL_RECORDING_RETENTION_DAYS:180}   # >= 6 months - confirm with compliance
+    public-base-url: ${PUBLIC_BASE_URL:http://localhost:8080}       # e-mail unsubscribe links
+    payment-link-validity-days: 3
+    voice-disclosure: "This is an automated call from {bank} about your loan."
+    voice-opt-out: "Say AGENT at any time to speak to a bank officer, or STOP CALLS to stop these calls."
+  alerts:
+    sms-mobiles: ${OPS_ALERT_MOBILES:}   # comma separated; EOD failure alerts (Blueprint 13.1)
+    emails: ${OPS_ALERT_EMAILS:}
+  los:
+    draft-expiry-days: 30
+  lms:
+    emi-day: 5                 # instalment day of month (29-31 = month end)
+    dpd-tolerance: 100         # overdue below this does not count for DPD (Blueprint 10.4)
+    nach:
+      represent-after-days: 3  # re-present a bounced instalment after N days
+      max-attempts: 2          # first presentation + 1 re-presentation
+  outbox:
+    poll-interval: 2s
+  credit:
+    bureau-validity-days: ${BUREAU_VALIDITY_DAYS:30}
+  kyc:
+    name-match:
+      auto-pass: 90   # score >= 90: check passes automatically
+      review: 70      # 70-89: officer review; < 70: name mismatch
+
+logging:
+  level:
+    root: INFO
+    in.secureedge: INFO
+  pattern:
+    level: "%5p [traceId=%X{traceId:-}]"

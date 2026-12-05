@@ -1,0 +1,48 @@
+<html xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"/>
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm;
+          @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #888; } }
+  body { font-family: "Noto Sans"; font-size: 9.5pt; color: #1F2430; line-height: 1.4; }
+  h1 { font-size: 15pt; margin: 0 0 2mm 0; color: #D81F2C; }
+  h2 { font-size: 11pt; margin: 5mm 0 2mm 0; border-bottom: 1px solid #ECEEF3; padding-bottom: 1mm; }
+  .brand { font-weight: 700; font-size: 12pt; }
+  .muted { color: #6B7280; font-size: 8.5pt; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { border: 1px solid #DADDE5; padding: 1.6mm 2mm; vertical-align: top; }
+  th { background: #F4F5F9; text-align: left; font-weight: 700; }
+  .num { text-align: right; }
+  .key td:first-child { width: 58%; }
+  .big { font-size: 11pt; font-weight: 700; }
+  .box { border: 1px solid #F0424F; padding: 3mm; margin-top: 3mm; }
+</style>
+</head>
+<body>
+<p class="brand" th:text="${bank.name()}">Bank</p>
+<p class="muted"><span th:text="${branch.name()}">Branch</span> (<span th:text="${branch.code()}">CODE</span>) · <span th:text="${date}">date</span></p>
+<p>To<br/><b th:text="${customer.name()}">Name</b><br/>CIF <span th:text="${customer.cifNo()}">CIF</span></p>
+<h1>Sanction letter</h1>
+<p>Ref: <b th:text="${terms.sanctionNo()}">SAN</b> · Application <span th:text="${app.applicationNo()}">APP</span></p>
+<p>We are pleased to inform you that your application for a <b th:text="${product.name()}">product</b> has been sanctioned on the following terms:</p>
+<table class="key">
+  <tr><td>Sanctioned amount</td><td class="num big" th:text="${fmt.inr(terms.amount())}">0</td></tr>
+  <tr><td>Rate of interest</td><td class="num"><span th:text="${#numbers.formatDecimal(terms.roi(), 1, 2)}">0</span>% p.a. (<span th:text="${product.interestType()}">FIXED</span>)</td></tr>
+  <tr><td>Tenure</td><td class="num"><span th:text="${terms.tenureMonths()}">0</span> months</td></tr>
+  <tr><td>EMI</td><td class="num" th:text="${fmt.inr(terms.emi())}">0</td></tr>
+  <tr><td>Processing fee + GST</td><td class="num"><span th:text="${fmt.inr(terms.processingFee())}">0</span> + <span th:text="${fmt.inr(terms.feeGst())}">0</span></td></tr>
+  <tr><td>APR (see Key Fact Statement)</td><td class="num" th:text="${#numbers.formatDecimal(apr, 1, 2) + '%'}">0%</td></tr>
+  <tr><td>Sanction valid till</td><td class="num" th:text="${terms.validTill()}">date</td></tr>
+</table>
+<h2>Conditions</h2>
+<p th:if="${terms.conditions().isEmpty()}">No special conditions.</p>
+<table th:unless="${terms.conditions().isEmpty()}">
+  <tr><th>Condition</th><th>To be met</th></tr>
+  <tr th:each="c : ${terms.conditions()}"><td th:text="${c.text()}">text</td>
+    <td th:text="${c.type() == 'PRE_DISBURSAL' ? 'Before disbursal' : 'After disbursal'}">when</td></tr>
+</table>
+<p>This sanction is subject to your acceptance of the enclosed Key Fact Statement, execution of the loan agreement and
+the conditions above. For any grievance contact <span th:text="${bank.grievanceOfficer()}">GRO</span>,
+<span th:text="${bank.grievancePhone()}">phone</span>, <span th:text="${bank.grievanceEmail()}">email</span>.</p>
+<p><br/>For <span th:text="${bank.name()}">Bank</span><br/>Authorised signatory (system generated, no signature required)</p>
+</body>
+</html>

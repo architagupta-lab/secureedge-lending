@@ -1,0 +1,13 @@
+#Golden EMI data (Blueprint 14.1). Reference values computed independently with 40-digit
+#decimal arithmetic. Business team adds rows from their Excel; values must match to the paisa.
+#principal,annualRatePercent,months,rounding,expectedEmi
+300000,11.5,36,NONE,9892.80
+350000,11.5,48,NONE,9131.15
+100000,12,12,NONE,8884.88
+2500000,8.75,240,NONE,22092.77
+1000000,9.5,360,NONE,8408.54
+75000,14,6,NONE,13015.35
+300000,11.5,36,NEAREST_RUPEE,9893.00
+2500000,8.75,240,NEAREST_RUPEE,22093.00
+75000,14,6,UP_RUPEE,13016.00
+120000,0,12,NONE,10000.00

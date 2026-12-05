@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logging with mandatory PII masking (Blueprint 7.4 / 12). The masking converters REPLACE Logback's built-in %m / %msg /
+  %message and Spring Boot's %wEx, so every line - including framework and library messages and stack traces - is masked.
+  local / dev / test: Spring Boot's readable pattern.  uat / prod: one JSON object per line (MaskingJsonLayout).
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <!-- after defaults.xml: it registers its own wEx, and the later registration wins -->
+    <conversionRule conversionWord="m" class="in.secureedge.lending.platform.common.logging.MaskingMessageConverter"/>
+    <conversionRule conversionWord="msg" class="in.secureedge.lending.platform.common.logging.MaskingMessageConverter"/>
+    <conversionRule conversionWord="message" class="in.secureedge.lending.platform.common.logging.MaskingMessageConverter"/>
+    <conversionRule conversionWord="wEx" class="in.secureedge.lending.platform.common.logging.MaskingThrowableConverter"/>
+
+
+    <springProfile name="uat | prod">
+        <appender name="JSON" class="ch.qos.logback.core.ConsoleAppender">
+            <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
+                <layout class="in.secureedge.lending.platform.common.logging.MaskingJsonLayout"/>
+                <charset>UTF-8</charset>
+            </encoder>
+        </appender>
+        <root level="INFO">
+            <appender-ref ref="JSON"/>
+        </root>
+    </springProfile>
+
+    <springProfile name="!(uat | prod)">
+        <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+        </root>
+    </springProfile>
+</configuration>

@@ -1,0 +1,17 @@
+target/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+*.log
+# never commit real environment files or backups
+deploy/.env
+deploy/backups/
+.env
+data/
+
+# local backups made before big changes
+backup-*.zip
+
+# project readme kept local only (not pushed to GitHub)
+README.md
