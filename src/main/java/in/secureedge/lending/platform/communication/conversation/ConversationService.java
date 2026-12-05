@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.communication.conversation;
 
+import in.secureedge.lending.platform.communication.repository.ConversationJdbcRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import in.secureedge.lending.platform.ai.api.AiContext;
@@ -37,7 +38,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,7 +52,7 @@ public class ConversationService {
 
     private static final int PTP_MAX_DAYS = 30;
 
-    private final JdbcTemplate jdbc;
+    private final ConversationJdbcRepository conversationJdbcRepository;
     private final CommunicationRules rules;
     private final CustomerActions actions;
     private final MessageDispatcher dispatcher;
@@ -68,11 +68,12 @@ public class ConversationService {
     private final BusinessDateService businessDate;
     private final ObjectMapper json;
 
-    public ConversationService(JdbcTemplate jdbc, CommunicationRules rules, CustomerActions actions, MessageDispatcher dispatcher,
+    public ConversationService(ConversationJdbcRepository conversationJdbcRepository, CommunicationRules rules, CustomerActions actions,
+            MessageDispatcher dispatcher,
             WhatsAppPort whatsApp, VoicePort voice, PaymentLinkPort paymentLinks, AiGateway ai, PiiCrypto crypto,
             CustomerApi customers, NotificationApi notifications, ApplicationEventPublisher events, AuditApi audit,
             BusinessDateService businessDate, ObjectMapper json) {
-        this.jdbc = jdbc;
+        this.conversationJdbcRepository = conversationJdbcRepository;
         this.rules = rules;
         this.actions = actions;
         this.dispatcher = dispatcher;
@@ -108,29 +109,19 @@ public class ConversationService {
     private int deliveryStatus(String providerRef, String status) {
         Timestamp now = Timestamp.from(rules.now());
         return switch (status) {
-            case "DELIVERED" -> jdbc.update("""
-                    update com_message set status = 'DELIVERED', delivered_at = ? where provider_ref = ? and status = 'SENT'""",
-                    now, providerRef);
-            case "READ" -> jdbc.update("""
-                    update com_message set status = 'READ', read_at = ?, delivered_at = coalesce(delivered_at, ?)
-                    where provider_ref = ? and status in ('SENT','DELIVERED')""", now, now, providerRef);
-            case "FAILED" -> jdbc.update("""
-                    update com_message set status = 'FAILED', status_reason = 'PROVIDER_REPORTED_FAILURE'
-                    where provider_ref = ? and status in ('SENT','DELIVERED')""", providerRef);
+            case "DELIVERED" -> conversationJdbcRepository.markMessageDeliveredByProviderRef(now, providerRef);
+            case "READ" -> conversationJdbcRepository.markMessageReadByProviderRef(now, now, providerRef);
+            case "FAILED" -> conversationJdbcRepository.markMessageFailedByProviderRef(providerRef);
             default -> 0;
         };
     }
 
     private Map<String, Object> inbound(String providerRef, String from, String text) {
-        Long seen = jdbc.queryForObject("select count(*) from com_conversation where provider_ref = ?", Long.class, providerRef);
+        Long seen = conversationJdbcRepository.countConversationsByProviderRef(providerRef);
         if (seen != null && seen > 0) {
             return Map.of("duplicate", true);
         }
-        Map<String, Object> last = jdbc.query("""
-                select id, customer_id, loan_account_id, params::text as params from com_message
-                where dest_hash = ? and sent_at is not null order by id desc limit 1""", rs -> rs.next()
-                ? Map.<String, Object>of("id", rs.getLong(1), "customer", rs.getLong(2), "loan",
-                        rs.getObject(3) == null ? 0L : rs.getLong(3), "params", rs.getString(4)) : null, crypto.hash(from));
+        Map<String, Object> last = conversationJdbcRepository.findLastMessageToDestination(crypto.hash(from));
         Long customerId = last != null ? (Long) last.get("customer") : single(customers.idsByMobile(from));
         Long loanId = last != null && (Long) last.get("loan") != 0L ? (Long) last.get("loan") : null;
         Timestamp now = Timestamp.from(rules.now());
@@ -140,11 +131,10 @@ public class ConversationService {
             return Map.of("intent", "UNKNOWN", "matched", false);
         }
         rules.ensurePreference(customerId);
-        jdbc.update("update com_preference set wa_session_until = ? where customer_id = ?",
-                Timestamp.from(rules.now().plus(Duration.ofHours(24))), customerId); // 24 h customer-service window opens
+        conversationJdbcRepository.updateWhatsAppSession(Timestamp.from(rules.now().plus(Duration.ofHours(24))),
+                customerId); // 24 h customer-service window opens
         if (last != null) {
-            jdbc.update("update com_message set status = 'REPLIED', reply = ? where id = ?",
-                    trim(PiiLogMasker.mask(text), 500), last.get("id"));
+            conversationJdbcRepository.markMessageReplied(trim(PiiLogMasker.mask(text), 500), last.get("id"));
         }
         var pref = rules.preference(customerId);
         AiResult<JsonNode> r = ai.run(AiFeature.WHATSAPP_BOT, new AiContext("COM_CUSTOMER", customerId, null, null, "WHATSAPP",
@@ -229,9 +219,7 @@ public class ConversationService {
         }
         LocalDate expires = businessDate.today().plusDays(3);
         var link = paymentLinks.create(p.path("loanNo").asText(), amount, expires, "WA-" + loanId);
-        jdbc.update("""
-                insert into com_payment_link (link_id, loan_account_id, loan_no, amount, url, status, expires_on)
-                values (?, ?, ?, ?, ?, 'ACTIVE', ?)""", link.linkId(), loanId, p.path("loanNo").asText(), amount, link.url(), expires);
+        conversationJdbcRepository.insertPaymentLink(link.linkId(), loanId, p.path("loanNo").asText(), amount, link.url(), expires);
         return "Pay Rs " + amount.toPlainString() + " by UPI: " + link.url();
     }
 
@@ -239,16 +227,13 @@ public class ConversationService {
     private void reply(String to, Long customerId, Long loanId, String text) {
         Long id = conversation(customerId, loanId, "OUT", text, null, "BOT", null, null);
         String ref = whatsApp.sendSessionText(to, text, "CONV-" + id);
-        jdbc.update("update com_conversation set provider_ref = ? where id = ?", ref, id);
+        conversationJdbcRepository.updateConversationProviderRef(ref, id);
     }
 
     private Long conversation(Long customerId, Long loanId, String dir, String text, String intent, String handledBy, Long inference,
             String providerRef) {
-        return jdbc.queryForObject("""
-                insert into com_conversation (customer_id, loan_account_id, channel, direction, text_masked, intent, handled_by,
-                  ai_inference_id, provider_ref, at) values (?, ?, 'WHATSAPP', ?, ?, ?, ?, ?, ?, ?) returning id""", Long.class,
-                customerId, loanId, dir, trim(PiiLogMasker.mask(text), 1000), intent, handledBy, inference, providerRef,
-                Timestamp.from(rules.now()));
+        return conversationJdbcRepository.insertConversation(customerId, loanId, dir, trim(PiiLogMasker.mask(text), 1000), intent, handledBy, inference,
+                providerRef, Timestamp.from(rules.now()));
     }
 
     // ------------------------------------------------------------------ voice bot
@@ -264,11 +249,7 @@ public class ConversationService {
             throw new BusinessException("COM-110", "Invalid webhook signature");
         }
         JsonNode b = read(rawBody);
-        Map<String, Object> call = jdbc.query("""
-                select id, loan_account_id, customer_id, message_id, status, start_at from com_call where provider_call_id = ? for update""",
-                rs -> rs.next() ? Map.<String, Object>of("id", rs.getLong(1), "loan", rs.getLong(2), "customer", rs.getLong(3),
-                        "message", rs.getLong(4), "status", rs.getString(5), "start", rs.getTimestamp(6)) : null,
-                b.path("callId").asText());
+        Map<String, Object> call = conversationJdbcRepository.lockCallByProviderCallId(b.path("callId").asText());
         if (call == null) {
             throw new NotFoundException("COM-404", "Unknown call");
         }
@@ -294,15 +275,12 @@ public class ConversationService {
         LocalDate ptpDate = b.hasNonNull("ptpDate") ? LocalDate.parse(b.path("ptpDate").asText()) : null;
         BigDecimal ptpAmount = b.hasNonNull("ptpAmount") ? new BigDecimal(b.path("ptpAmount").asText()) : null;
         Timestamp start = (Timestamp) call.get("start");
-        jdbc.update("""
-                update com_call set status = ?, end_at = ?, outcome = ?, ptp_date = ?, ptp_amount = ?, recording_key = ?,
-                  transcript_key = ?, sentiment = ?, compliance_flags = ? where id = ?""",
-                "FAILED".equals(b.path("status").asText()) ? "FAILED" : "COMPLETED",
+        conversationJdbcRepository.updateCallResult("FAILED".equals(b.path("status").asText()) ? "FAILED" : "COMPLETED",
                 Timestamp.from(start.toInstant().plusSeconds(b.path("durationSec").asLong(0))), outcome, ptpDate, ptpAmount,
                 b.path("recordingKey").asText(null), b.path("transcriptKey").asText(null), b.path("sentiment").asText(null),
                 flags.isEmpty() ? null : trim(String.join("; ", flags), 300), callId);
-        jdbc.update("update com_message set status = ?, delivered_at = ? where id = ? and status = 'SENT'",
-                "COMPLETED".equals(b.path("status").asText()) ? "DELIVERED" : "SENT", Timestamp.from(rules.now()), call.get("message"));
+        conversationJdbcRepository.updateMessageDeliveryStatus("COMPLETED".equals(b.path("status").asText()) ? "DELIVERED" : "SENT",
+                Timestamp.from(rules.now()), call.get("message"));
         if (!flags.isEmpty()) {
             audit.recordSecurityEvent("COM_CALL", callId, "CONDUCT_FLAG", Map.of("flags", new ArrayList<>(flags)));
             notifications.alertOps("Call conduct flag", "Bot call " + callId + " on loan " + loanId + ": " + String.join("; ", flags));

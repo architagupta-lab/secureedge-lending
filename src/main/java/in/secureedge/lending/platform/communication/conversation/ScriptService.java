@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.communication.conversation;
 
+import in.secureedge.lending.platform.communication.repository.ConversationJdbcRepository;
 import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.common.conduct.RecoveryConduct;
 import in.secureedge.lending.platform.common.exception.BusinessException;
@@ -12,7 +13,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,21 +30,19 @@ public class ScriptService {
     private static final Set<String> ALLOWED = Set.of("disclosure", "optOut", "grievance", "bank", "name", "loanNo", "amount",
             "dueDate", "emi", "payLink", "how");
 
-    private final JdbcTemplate jdbc;
+    private final ConversationJdbcRepository conversationJdbcRepository;
     private final AuditApi audit;
     private final Clock clock;
 
-    public ScriptService(JdbcTemplate jdbc, AuditApi audit, Clock clock) {
-        this.jdbc = jdbc;
+    public ScriptService(ConversationJdbcRepository conversationJdbcRepository, AuditApi audit, Clock clock) {
+        this.conversationJdbcRepository = conversationJdbcRepository;
         this.audit = audit;
         this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> scripts() {
-        return jdbc.queryForList("""
-                select id, code, version, language, purpose, body, status, maker_id, checker_id, created_at, approved_at
-                from com_script order by code, language, version desc""");
+        return conversationJdbcRepository.findScripts();
     }
 
     /** New version, submitted for approval (status PENDING). */
@@ -57,12 +55,8 @@ public class ScriptService {
         if (!problems.isEmpty()) {
             throw new BusinessException("COM-105", "Script rejected: " + String.join("; ", problems));
         }
-        Integer next = jdbc.queryForObject("select coalesce(max(version), 0) + 1 from com_script where code = ? and language = ?",
-                Integer.class, code, language);
-        Long id = jdbc.queryForObject("""
-                insert into com_script (code, version, language, purpose, body, status, maker_id, created_at)
-                values (?, ?, ?, ?, ?, 'PENDING', ?, ?) returning id""", Long.class, code, next, language, purpose, body, makerId,
-                Timestamp.from(clock.instant()));
+        Integer next = conversationJdbcRepository.nextScriptVersion(code, language);
+        Long id = conversationJdbcRepository.insertScript(code, next, language, purpose, body, makerId, Timestamp.from(clock.instant()));
         audit.record(AUDIT, id, "SUBMITTED", null, Map.of("code", code, "version", next, "language", language));
         return script(id);
     }
@@ -81,10 +75,8 @@ public class ScriptService {
         if (!problems.isEmpty()) {
             throw new BusinessException("COM-105", "Script rejected: " + String.join("; ", problems));
         }
-        jdbc.update("update com_script set status = 'RETIRED' where code = ? and language = ? and status = 'APPROVED'",
-                s.get("code"), s.get("language"));
-        jdbc.update("update com_script set status = 'APPROVED', checker_id = ?, approved_at = ? where id = ?", checkerId,
-                Timestamp.from(clock.instant()), id);
+        conversationJdbcRepository.markScriptRetiredByCodeAndLanguage(s.get("code"), s.get("language"));
+        conversationJdbcRepository.markScriptApproved(checkerId, Timestamp.from(clock.instant()), id);
         audit.record(AUDIT, id, "APPROVED", Map.of("status", "PENDING"), Map.of("status", "APPROVED", "version", s.get("version")));
         return script(id);
     }
@@ -95,7 +87,7 @@ public class ScriptService {
         if (!"PENDING".equals(s.get("status"))) {
             throw new BusinessException("COM-106", "Only a PENDING script can be rejected");
         }
-        jdbc.update("update com_script set status = 'RETIRED', checker_id = ? where id = ?", checkerId, id);
+        conversationJdbcRepository.markScriptRetired(checkerId, id);
         audit.record(AUDIT, id, "REJECTED", null, Map.of("reason", reason));
         return script(id);
     }
@@ -124,9 +116,7 @@ public class ScriptService {
     }
 
     private Map<String, Object> script(Long id) {
-        var rows = jdbc.queryForList("""
-                select id, code, version, language, purpose, body, status, maker_id, checker_id, created_at, approved_at
-                from com_script where id = ?""", id);
+        var rows = conversationJdbcRepository.findScriptById(id);
         if (rows.isEmpty()) {
             throw new NotFoundException("COM-404", "Script not found");
         }
