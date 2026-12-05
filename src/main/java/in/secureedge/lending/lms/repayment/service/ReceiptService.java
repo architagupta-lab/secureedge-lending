@@ -1,5 +1,6 @@
 package in.secureedge.lending.lms.repayment.service;
 
+import in.secureedge.lending.lms.repayment.repository.ReceiptJdbcRepository;
 import in.secureedge.lending.lms.charges.api.ChargeApi;
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi;
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi.Booking;
@@ -24,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,7 +43,7 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
     private final BusinessDateService businessDate;
     private final DataScopeService dataScope;
     private final AuditApi audit;
-    private final JdbcTemplate jdbc;
+    private final ReceiptJdbcRepository receiptJdbcRepository;
 
     public record Posted(Receipt receipt, List<Appropriation.Allocation> allocations, boolean replay) {
     }
@@ -92,16 +92,14 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
                 : Appropriation.allocate(amount, vd, dues, chargeDues);
 
         String branch = masters.findBranch(loan.branchId()).orElseThrow().code();
-        long seq = jdbc.queryForObject("select nextval('lms_receipt_seq')", Long.class);
+        long seq = receiptJdbcRepository.nextReceiptNumber();
         Receipt r = receipts.save(new Receipt("RCP/%s/%d/%07d".formatted(branch, today.getYear(), seq), loanId, mode, amount,
                 vd, externalRef, idempotencyKey, user.userId()));
         List<Booking> bookings = new ArrayList<>();
         for (var a : alloc) {
             boolean charge = "CHARGE".equals(a.component());
-            jdbc.update("""
-                    insert into lms_receipt_allocation (receipt_id, component, installment_no, charge_id, bucket, amount)
-                    values (?, ?, ?, ?, ?, ?)""", r.getId(), a.component(),
-                    charge || a.ref() == null ? null : a.ref().intValue(), charge ? a.ref() : null, a.bucket(), a.amount());
+            receiptJdbcRepository.insertReceiptAllocation(r.getId(), a.component(), charge || a.ref() == null ? null : a.ref().intValue(),
+                    charge ? a.ref() : null, a.bucket(), a.amount());
             if (charge) {
                 charges.pay(a.ref(), a.amount());
             }
@@ -140,11 +138,7 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> list(Long loanId) {
-        return jdbc.queryForList("""
-                select r.id, r.receipt_no, r.mode, r.amount, r.value_date, r.external_ref, r.status, r.created_at,
-                       v.status as reversal_status, v.reason as reversal_reason
-                from lms_receipt r left join lms_receipt_reversal v on v.receipt_id = r.id
-                where r.loan_account_id = ? order by r.id desc""", loanId);
+        return receiptJdbcRepository.findReceiptsByLoanAccountId(loanId);
     }
 
     // ------------------------------------------------------------------ reversal (maker-checker)
@@ -156,9 +150,7 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
         if (!"SUCCESS".equals(r.getStatus())) {
             throw new BusinessException("RCP-104", "Only a successful receipt can be reversed");
         }
-        int n = jdbc.update("""
-                insert into lms_receipt_reversal (receipt_id, reason, requested_by, requested_at, status)
-                values (?, ?, ?, now(), 'REQUESTED') on conflict (receipt_id) do nothing""", receiptId, reason, user.userId());
+        int n = receiptJdbcRepository.upsertReversalRequest(receiptId, reason, user.userId());
         if (n == 0) {
             throw new BusinessException("RCP-105", "A reversal was already requested for this receipt");
         }
@@ -170,8 +162,7 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
     public void approveReversal(Long loanId, Long receiptId, UserContext user) {
         businessDate.requireOpen();
         Receipt r = receipt(loanId, receiptId, user);
-        Long maker = jdbc.query("select requested_by from lms_receipt_reversal where receipt_id = ? and status = 'REQUESTED'",
-                rs -> rs.next() ? rs.getLong(1) : null, receiptId);
+        Long maker = receiptJdbcRepository.findPendingReversalRequester(receiptId);
         if (maker == null) {
             throw new BusinessException("RCP-106", "No pending reversal request for this receipt");
         }
@@ -206,16 +197,13 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
                 Line.dr("CHARGE_RECEIVABLE", sum(alloc, "CHARGE")),
                 Line.dr("EXCESS_PAYABLE", sum(alloc, "EXCESS")),
                 Line.dr("BAD_DEBT_RECOVERED", sum(alloc, "RECOVERY"))));
-        BigDecimal recognised = jdbc.queryForObject("""
-                select coalesce(sum(amount), 0) from acc_gl_entry where txn_ref = ? and dr_cr = 'CR'""", BigDecimal.class,
-                "NPAINC-" + r.getReceiptNo());
+        BigDecimal recognised = receiptJdbcRepository.sumGlCreditsByTxnRef("NPAINC-" + r.getReceiptNo());
         if (recognised.signum() > 0) {
             accounting.post("REV-NPAINC-" + r.getReceiptNo(), loan.branchId(), businessDate.today(), List.of(
                     Line.dr("INTEREST_INCOME", recognised), Line.cr("INTEREST_SUSPENSE", recognised)));
         }
         r.reverse();
-        jdbc.update("update lms_receipt_reversal set status = 'APPROVED', approved_by = ?, approved_at = now() where receipt_id = ?",
-                approver, r.getId());
+        receiptJdbcRepository.markReversalApproved(approver, r.getId());
         audit.record(AUDIT, r.getId(), "REVERSED", Map.of("status", "SUCCESS"), Map.of("status", "REVERSED",
                 "receiptNo", r.getReceiptNo(), "amount", r.getAmount()));
     }
@@ -230,11 +218,7 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
     }
 
     private List<Appropriation.Allocation> allocations(Long receiptId) {
-        return jdbc.query("""
-                select component, coalesce(installment_no::bigint, charge_id), amount, bucket from lms_receipt_allocation
-                where receipt_id = ? order by id""",
-                (rs, i) -> new Appropriation.Allocation(rs.getString(1), rs.getObject(2) == null ? null : rs.getLong(2),
-                        rs.getBigDecimal(3), rs.getString(4)), receiptId);
+        return receiptJdbcRepository.findAllocations(receiptId);
     }
 
     private static BigDecimal sum(List<Appropriation.Allocation> a, String component) {

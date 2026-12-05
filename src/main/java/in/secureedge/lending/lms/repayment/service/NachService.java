@@ -1,5 +1,6 @@
 package in.secureedge.lending.lms.repayment.service;
 
+import in.secureedge.lending.lms.repayment.repository.NachJdbcRepository;
 import in.secureedge.lending.lms.charges.api.ChargeApi;
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi;
 import in.secureedge.lending.platform.audit.api.AuditApi;
@@ -14,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,7 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class NachService implements EodJob {
 
-    private final JdbcTemplate jdbc;
+    private final NachJdbcRepository nachJdbcRepository;
     private final LoanAccountApi loans;
     private final ChargeApi charges;
     private final ReceiptService receipts;
@@ -71,11 +71,7 @@ public class NachService implements EodJob {
         }
         for (var d : loans.openDues(loanId)) {
             BigDecimal amount = d.interestOutstanding().add(d.principalOutstanding());
-            Map<String, Object> last = jdbc.query("""
-                    select attempt, status, presentation_date from lms_nach_presentation
-                    where loan_account_id = ? and installment_no = ? order by attempt desc limit 1""",
-                    rs -> rs.next() ? Map.<String, Object>of("attempt", rs.getInt(1), "status", rs.getString(2),
-                            "date", rs.getDate(3).toLocalDate()) : null, loanId, d.installmentNo());
+            Map<String, Object> last = nachJdbcRepository.findLastPresentation(loanId, d.installmentNo());
             int attempt;
             if (last == null) {
                 if (!d.dueDate().equals(date)) {
@@ -88,13 +84,9 @@ public class NachService implements EodJob {
             } else {
                 continue;
             }
-            Long id = jdbc.queryForObject("""
-                    insert into lms_nach_presentation (loan_account_id, installment_no, attempt, umrn, mandate_type, amount,
-                      presentation_date, status) values (?, ?, ?, ?, ?, ?, ?, 'PRESENTED')
-                    on conflict (loan_account_id, installment_no, attempt) do update set status = lms_nach_presentation.status
-                    returning id""", Long.class, loanId, d.installmentNo(), attempt, loan.umrn(), loan.mandateType(), amount, date);
+            Long id = nachJdbcRepository.upsertPresentation(loanId, d.installmentNo(), attempt, loan.umrn(), loan.mandateType(), amount, date);
             String ack = nach.present("NP-" + id, loan.umrn(), amount, date);
-            jdbc.update("update lms_nach_presentation set batch_ref = ? where id = ?", ack, id);
+            nachJdbcRepository.updatePresentationBatchRef(ack, id);
         }
     }
 
@@ -105,11 +97,7 @@ public class NachService implements EodJob {
     public int ingest(List<Response> responses) {
         int n = 0;
         for (Response r : responses) {
-            Map<String, Object> p = jdbc.query("""
-                    select loan_account_id, installment_no, amount, presentation_date, status from lms_nach_presentation
-                    where id = ? for update""", rs -> rs.next() ? Map.<String, Object>of("loan", rs.getLong(1), "inst",
-                    rs.getInt(2), "amount", rs.getBigDecimal(3), "date", rs.getDate(4).toLocalDate(), "status",
-                    rs.getString(5)) : null, r.presentationId());
+            Map<String, Object> p = nachJdbcRepository.lockPresentation(r.presentationId());
             if (p == null) {
                 throw new BusinessException("NACH-404", "Unknown presentation " + r.presentationId());
             }
@@ -121,11 +109,9 @@ public class NachService implements EodJob {
             if ("SUCCESS".equals(r.status())) {
                 var posted = receipts.post(loanId, (BigDecimal) p.get("amount"), "NACH", (LocalDate) p.get("date"),
                         r.utr(), "NACH-" + r.presentationId(), UserContext.system());
-                jdbc.update("update lms_nach_presentation set status = 'SUCCESS', utr = ?, receipt_id = ?, responded_at = now() where id = ?",
-                        r.utr(), posted.receipt().getId(), r.presentationId());
+                nachJdbcRepository.markPresentationSuccess(r.utr(), posted.receipt().getId(), r.presentationId());
             } else if ("BOUNCED".equals(r.status())) {
-                jdbc.update("update lms_nach_presentation set status = 'BOUNCED', return_reason = ?, responded_at = now() where id = ?",
-                        r.reasonCode(), r.presentationId());
+                nachJdbcRepository.markPresentationBounced(r.reasonCode(), r.presentationId());
                 charges.levy(loanId, loan.productCode(), "BOUNCE_CHARGE", "BOUNCE:" + r.presentationId(),
                         (BigDecimal) p.get("amount"), (LocalDate) p.get("date"));
                 // Blueprint 16.4 bounce: SMS + WhatsApp with UPI link + voice bot (PTP capture)
@@ -147,17 +133,11 @@ public class NachService implements EodJob {
     /** Presentations awaiting the sponsor bank's result (ops fallback screen). */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> pending() {
-        return jdbc.queryForList("""
-                select p.id, p.loan_account_id, l.loan_no, p.installment_no, p.attempt, p.mandate_type, p.amount,
-                       p.presentation_date, p.batch_ref
-                from lms_nach_presentation p join lms_loan_account l on l.id = p.loan_account_id
-                where p.status = 'PRESENTED' order by p.presentation_date, p.id limit 500""");
+        return nachJdbcRepository.findPresentedForResponse();
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> list(Long loanId) {
-        return jdbc.queryForList("""
-                select id, installment_no, attempt, mandate_type, amount, presentation_date, status, return_reason, utr,
-                       receipt_id, responded_at from lms_nach_presentation where loan_account_id = ? order by id desc""", loanId);
+        return nachJdbcRepository.findPresentationsByLoanAccountId(loanId);
     }
 }
