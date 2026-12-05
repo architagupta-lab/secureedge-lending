@@ -1,5 +1,7 @@
 package in.secureedge.lending.platform.batch.service;
 
+import java.util.Map;
+import in.secureedge.lending.platform.batch.repository.EodJdbcRepository;
 import in.secureedge.lending.platform.batch.api.BusinessDateService;
 import in.secureedge.lending.platform.batch.api.EodApi;
 import in.secureedge.lending.platform.batch.api.EodJob;
@@ -12,7 +14,6 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -36,20 +37,20 @@ public class EodRunner implements EodApi {
     private final org.springframework.context.ApplicationEventPublisher events;
     private final in.secureedge.lending.platform.audit.api.AuditApi audit;
     private final BusinessDateService businessDate;
-    private final JdbcTemplate jdbc;
+    private final EodJdbcRepository eodJdbcRepository;
     /** Outer transaction: holds the advisory lock and rolls the business date. */
     private final TransactionTemplate tx;
     /** Per-item / bookkeeping work: separate transactions so one failure never rolls back the others. */
     private final TransactionTemplate itemTx;
 
     EodRunner(List<EodJob> jobs, org.springframework.context.ApplicationEventPublisher events,
-            in.secureedge.lending.platform.audit.api.AuditApi audit, BusinessDateService businessDate, JdbcTemplate jdbc,
+            in.secureedge.lending.platform.audit.api.AuditApi audit, BusinessDateService businessDate, EodJdbcRepository eodJdbcRepository,
             org.springframework.transaction.PlatformTransactionManager txManager) {
         this.jobs = jobs.stream().sorted(Comparator.comparingInt(EodJob::order)).toList();
         this.events = events;
         this.audit = audit;
         this.businessDate = businessDate;
-        this.jdbc = jdbc;
+        this.eodJdbcRepository = eodJdbcRepository;
         this.tx = new TransactionTemplate(txManager);
         this.itemTx = new TransactionTemplate(txManager);
         this.itemTx.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
@@ -69,10 +70,7 @@ public class EodRunner implements EodApi {
         if ("FAILED".equals(r.status())) {
             JobResult bad = r.jobs().stream().filter(j -> !j.status().startsWith("COMPLETED") && !j.status().startsWith("SKIPPED"))
                     .findFirst().orElse(r.jobs().get(r.jobs().size() - 1));
-            String firstError = jdbc.query("""
-                    select e.message from bat_job_error e join bat_job_run j on j.id = e.job_run_id
-                    where j.job_name = ? and j.business_date = ? order by e.id limit 1""",
-                    rs -> rs.next() ? rs.getString(1) : "", bad.job(), r.businessDate());
+            String firstError = eodJdbcRepository.findJobErrors(bad.job(), r.businessDate());
             alert("EOD " + r.businessDate() + " stopped at " + bad.job() + " (" + bad.failed() + " failed). "
                     + (firstError.length() > 120 ? firstError.substring(0, 120) : firstError));
         }
@@ -92,7 +90,7 @@ public class EodRunner implements EodApi {
         if (reason == null || reason.trim().length() < 10) {
             throw new BusinessException("BAT-103", "Give a reason of at least 10 characters");
         }
-        int n = itemTx.execute(s -> jdbc.update("update bat_business_date set status = 'OPEN' where status = 'EOD'"));
+        int n = itemTx.execute(s -> eodJdbcRepository.markBusinessDateOpen());
         if (n == 0) {
             throw new BusinessException("BAT-104", "The business day is not locked");
         }
@@ -103,7 +101,7 @@ public class EodRunner implements EodApi {
 
     private Result runLocked(String triggeredBy) {
         return tx.execute(lockTx -> {
-            Boolean locked = jdbc.queryForObject("select pg_try_advisory_xact_lock(?)", Boolean.class, LOCK_KEY);
+            Boolean locked = eodJdbcRepository.tryAdvisoryLock(LOCK_KEY);
             if (!Boolean.TRUE.equals(locked)) {
                 throw new BusinessException("BAT-101", "EOD is already running on another node", HttpStatus.CONFLICT);
             }
@@ -112,8 +110,7 @@ public class EodRunner implements EodApi {
             List<JobResult> results = new ArrayList<>();
             boolean allOk = true;
             for (EodJob job : jobs) {
-                String done = jdbc.query("select status from bat_job_run where job_name = ? and business_date = ?",
-                        rs -> rs.next() ? rs.getString(1) : null, job.name(), day);
+                String done = eodJdbcRepository.findJobRunStatus(job.name(), day);
                 if ("COMPLETED".equals(done)) {
                     results.add(new JobResult(job.name(), "SKIPPED_ALREADY_DONE", 0, 0, 0));
                     lockIfPreCheck(job, day);
@@ -136,8 +133,8 @@ public class EodRunner implements EodApi {
             LocalDate next = nextWorkingDay(day);
             // one transaction: other sessions see either the old day or the new one, never no current day
             itemTx.executeWithoutResult(st -> {
-                jdbc.update("update bat_business_date set status = 'CLOSED', closed_at = now() where business_date = ?", day);
-                jdbc.update("insert into bat_business_date (business_date, status) values (?, 'OPEN')", next);
+                eodJdbcRepository.markBusinessDateClosed(day);
+                eodJdbcRepository.insertBusinessDate(next);
             });
             log.info("EOD completed for {}; business date is now {}", day, next);
             return new Result(day, next, "COMPLETED", results);
@@ -147,19 +144,15 @@ public class EodRunner implements EodApi {
     /** Committed in its own transaction so other sessions see the lock at once. */
     private void lockIfPreCheck(EodJob job, LocalDate day) {
         if (job.locksDay()) {
-            itemTx.executeWithoutResult(s -> jdbc.update(
-                    "update bat_business_date set status = 'EOD' where business_date = ? and status = 'OPEN'", day));
+            itemTx.executeWithoutResult(s -> eodJdbcRepository.markBusinessDateEod(day));
         }
     }
 
     private JobResult runJob(EodJob job, LocalDate day) {
         long start = System.currentTimeMillis();
         Long runId = itemTx.execute(s -> {
-            jdbc.update("delete from bat_job_run where job_name = ? and business_date = ? and status <> 'COMPLETED'",
-                    job.name(), day);
-            return jdbc.queryForObject("""
-                    insert into bat_job_run (job_name, business_date, status, started_at) values (?, ?, 'RUNNING', ?)
-                    returning id""", Long.class, job.name(), day, java.sql.Timestamp.from(Instant.now()));
+            eodJdbcRepository.deleteUnfinishedJobRun(job.name(), day);
+            return eodJdbcRepository.insertJobRun(job.name(), day, java.sql.Timestamp.from(Instant.now()));
         });
         int ok = 0;
         int failed = 0;
@@ -170,24 +163,19 @@ public class EodRunner implements EodApi {
             } catch (RuntimeException e) {
                 failed++;
                 log.error("EOD {} failed for item {}: {}", job.name(), item, e.toString());
-                itemTx.executeWithoutResult(s -> jdbc.update(
-                        "insert into bat_job_error (job_run_id, item_id, message) values (?, ?, ?)", runId, item,
-                        truncate(e.getClass().getSimpleName() + ": " + e.getMessage())));
+                itemTx.executeWithoutResult(s -> eodJdbcRepository.insertJobError(runId, item, truncate(e.getClass().getSimpleName() + ": " + e.getMessage())));
             }
         }
         String status = failed == 0 ? "COMPLETED" : "COMPLETED_WITH_ERRORS";
         final int okF = ok;
         final int failedF = failed;
-        itemTx.executeWithoutResult(s -> jdbc.update("""
-                update bat_job_run set status = ?, processed = ?, failed = ?, ended_at = now() where id = ?""",
-                status, okF, failedF, runId));
+        itemTx.executeWithoutResult(s -> eodJdbcRepository.finishJobRun(status, okF, failedF, runId));
         return new JobResult(job.name(), status, ok, failed, System.currentTimeMillis() - start);
     }
 
     private LocalDate nextWorkingDay(LocalDate day) {
         LocalDate next = day.plusDays(1);
-        while (Boolean.TRUE.equals(jdbc.queryForObject(
-                "select exists (select 1 from mst_holiday where holiday_date = ? and active)", Boolean.class, next))) {
+        while (Boolean.TRUE.equals(eodJdbcRepository.isHoliday(next))) {
             next = next.plusDays(1);
         }
         return next;
@@ -195,5 +183,10 @@ public class EodRunner implements EodApi {
 
     private static String truncate(String s) {
         return s.length() <= 500 ? s : s.substring(0, 500);
+    }
+
+    /** Last 50 job runs for the EOD status screen. */
+    public List<Map<String, Object>> recentRuns() {
+        return eodJdbcRepository.findRecentJobRuns();
     }
 }

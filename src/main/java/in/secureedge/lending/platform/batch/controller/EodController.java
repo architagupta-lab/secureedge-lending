@@ -7,7 +7,7 @@ import in.secureedge.lending.platform.common.dto.ApiResponse;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
+import in.secureedge.lending.platform.batch.service.EodRunner;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,7 +22,7 @@ class EodController {
 
     private final EodApi eod;
     private final BusinessDateService businessDate;
-    private final JdbcTemplate jdbc;
+    private final EodRunner runner;
 
     @PostMapping("/run")
     @PreAuthorize("hasAuthority('BATCH:EOD_RUN')")
@@ -44,9 +44,7 @@ class EodController {
     @GetMapping
     @PreAuthorize("hasAuthority('BATCH:EOD_RUN') or hasAuthority('AUDIT:VIEW')")
     ApiResponse<Map<String, Object>> status() {
-        List<Map<String, Object>> runs = jdbc.queryForList("""
-                select job_name, business_date, status, processed, failed, started_at, ended_at
-                from bat_job_run order by id desc limit 50""");
+        List<Map<String, Object>> runs = runner.recentRuns();
         return ApiResponse.ok(Map.of("businessDate", businessDate.today(), "locked", businessDate.isLocked(), "runs", runs));
     }
 }
