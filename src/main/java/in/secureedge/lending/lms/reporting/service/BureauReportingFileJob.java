@@ -1,11 +1,11 @@
 package in.secureedge.lending.lms.reporting.service;
 
+import in.secureedge.lending.lms.reporting.repository.ReportJdbcRepository;
 import in.secureedge.lending.platform.batch.api.EodJob;
 import in.secureedge.lending.platform.common.security.UserContext;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 class BureauReportingFileJob implements EodJob {
 
     private final ReportService reports;
-    private final JdbcTemplate jdbc;
+    private final ReportJdbcRepository reportJdbcRepository;
 
     @Override
     public int order() {
@@ -36,9 +36,7 @@ class BureauReportingFileJob implements EodJob {
 
     @Override
     public void process(Long ignored, LocalDate d) {
-        Long id = jdbc.queryForObject("""
-                insert into rpt_report_request (report_code, params, status, requested_by, requested_at)
-                values ('CIC_FILE', ?::jsonb, 'QUEUED', 0, now()) returning id""", Long.class, "{\"asOf\":\"" + d + "\"}");
+        Long id = reportJdbcRepository.insertCicFileRequest("{\"asOf\":\"" + d + "\"}");
         reports.execute(id, UserContext.system());
     }
 }

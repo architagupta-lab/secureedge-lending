@@ -1,5 +1,6 @@
 package in.secureedge.lending.lms.reporting.service;
 
+import in.secureedge.lending.lms.reporting.repository.ReportJdbcRepository;
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi;
 import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.batch.api.BusinessDateService;
@@ -17,7 +18,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,7 +33,7 @@ public class CustomerDocumentService {
     private final BusinessDateService businessDate;
     private final DataScopeService dataScope;
     private final AuditApi audit;
-    private final JdbcTemplate jdbc;
+    private final ReportJdbcRepository reportJdbcRepository;
 
     @Value("${secureedge.bank.name:SecureEdge Demo Bank}")
     private String bankName;
@@ -64,9 +64,7 @@ public class CustomerDocumentService {
                 LocalDate t = to == null ? businessDate.today() : to;
                 m.put("from", from);
                 m.put("to", t);
-                m.put("entries", jdbc.queryForList("""
-                        select value_date, txn_type, component, dr_cr, amount, ref_no from lms_ledger_entry
-                        where loan_account_id = ? and value_date between ? and ? order by value_date, id""", loanId, f, t));
+                m.put("entries", reportJdbcRepository.findStatementLines(loanId, f, t));
                 m.put("balances", loans.balances(loanId));
                 template = "soa";
                 name = "SOA-" + name + ".pdf";
@@ -76,16 +74,8 @@ public class CustomerDocumentService {
                         : businessDate.today().getYear()) : fy;
                 LocalDate f = LocalDate.of(year - 1, 4, 1);
                 LocalDate t = LocalDate.of(year, 3, 31);
-                Map<String, Object> paid = jdbc.queryForMap("""
-                        select coalesce(sum(amount) filter (where component = 'PRINCIPAL'), 0) as principal,
-                               coalesce(sum(amount) filter (where component = 'INTEREST'), 0) as interest
-                        from lms_ledger_entry where loan_account_id = ? and dr_cr = 'CR' and txn_type in ('RECEIPT','PREPAYMENT')
-                        and value_date between ? and ?""", loanId, f, t);
-                Map<String, Object> reversed = jdbc.queryForMap("""
-                        select coalesce(sum(amount) filter (where component = 'PRINCIPAL'), 0) as principal,
-                               coalesce(sum(amount) filter (where component = 'INTEREST'), 0) as interest
-                        from lms_ledger_entry where loan_account_id = ? and txn_type = 'REVERSAL' and value_date between ? and ?""",
-                        loanId, f, t);
+                Map<String, Object> paid = reportJdbcRepository.sumRepaidPrincipalAndInterest(loanId, f, t);
+                Map<String, Object> reversed = reportJdbcRepository.sumReversedPrincipalAndInterest(loanId, f, t);
                 m.put("fyLabel", (year - 1) + "-" + String.valueOf(year).substring(2));
                 m.put("from", f);
                 m.put("to", t);
