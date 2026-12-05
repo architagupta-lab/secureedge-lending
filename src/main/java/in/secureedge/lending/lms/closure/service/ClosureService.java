@@ -1,5 +1,6 @@
 package in.secureedge.lending.lms.closure.service;
 
+import in.secureedge.lending.lms.closure.repository.ClosureJdbcRepository;
 import in.secureedge.lending.lms.closure.api.ClosureApi;
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi;
 import in.secureedge.lending.platform.audit.api.AuditApi;
@@ -23,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,7 +44,7 @@ public class ClosureService implements ClosureApi, EodJob {
     private final BusinessDateService businessDate;
     private final DataScopeService dataScope;
     private final AuditApi audit;
-    private final JdbcTemplate jdbc;
+    private final ClosureJdbcRepository closureJdbcRepository;
 
     @Value("${secureedge.lms.document-release-days:30}")
     private int releaseDays;
@@ -58,7 +58,7 @@ public class ClosureService implements ClosureApi, EodJob {
     @Override
     @Transactional
     public void close(Long loanId, String reason, LocalDate date) {
-        if (jdbc.queryForObject("select count(*) from lms_closure where loan_account_id = ?", Long.class, loanId) > 0) {
+        if (closureJdbcRepository.countClosureByLoanAccountId(loanId) > 0) {
             return;
         }
         var l = loans.lockForUpdate(loanId);
@@ -76,9 +76,7 @@ public class ClosureService implements ClosureApi, EodJob {
         m.put("branch", masters.findBranch(l.branchId()).orElseThrow().name());
         var noc = documents.generatePdf("LMS_LOAN", loanId, null, "NOC", "noc", m, "NOC-" + l.loanNo().replace('/', '-') + ".pdf");
         LocalDate releaseDue = date.plusDays(releaseDays);
-        jdbc.update("""
-                insert into lms_closure (loan_account_id, closed_on, reason, noc_document_id, excess_refund,
-                  documents_release_due) values (?, ?, ?, ?, ?, ?)""", loanId, date, reason, noc.id(), excess, releaseDue);
+        closureJdbcRepository.insertClosure(loanId, date, reason, noc.id(), excess, releaseDue);
         if (l.umrn() != null) {
             mandates.cancel(l.umrn(), l.loanNo() + "/CLOSE");
         }
@@ -101,9 +99,7 @@ public class ClosureService implements ClosureApi, EodJob {
         if (!dataScope.canAccessBranch(user, l.branchId())) {
             throw new NotFoundException("LMS-404", "Loan not found");
         }
-        int n = jdbc.update("""
-                update lms_closure set documents_released_on = ?, released_by = ?, release_remarks = ?
-                where loan_account_id = ? and documents_released_on is null""", businessDate.today(), user.userId(), remarks, loanId);
+        int n = closureJdbcRepository.markDocumentsReleased(businessDate.today(), user.userId(), remarks, loanId);
         if (n == 0) {
             throw new BusinessException("CLS-101", "Loan is not closed or documents were already released");
         }
@@ -113,7 +109,7 @@ public class ClosureService implements ClosureApi, EodJob {
 
     @Transactional(readOnly = true)
     public Map<String, Object> summary(Long loanId) {
-        List<Map<String, Object>> rows = jdbc.queryForList("select * from lms_closure where loan_account_id = ?", loanId);
+        List<Map<String, Object>> rows = closureJdbcRepository.findClosureByLoanAccountId(loanId);
         if (rows.isEmpty()) {
             return Map.of("closed", false);
         }
@@ -128,7 +124,7 @@ public class ClosureService implements ClosureApi, EodJob {
     }
 
     public Long nocDocumentId(Long loanId) {
-        return jdbc.query("select noc_document_id from lms_closure where loan_account_id = ?", rs -> rs.next() ? rs.getLong(1) : null, loanId);
+        return closureJdbcRepository.findNocDocumentId(loanId);
     }
 
     // ------------------------------------------------------------------ EOD LoanClosureJob (after receipts / dues)
