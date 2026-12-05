@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.ai.service;
 
+import in.secureedge.lending.platform.ai.repository.AiJdbcRepository;
 import in.secureedge.lending.platform.ai.api.AiContext;
 import in.secureedge.lending.platform.ai.api.AiFeature;
 import in.secureedge.lending.platform.batch.api.BusinessDateService;
@@ -11,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,21 +27,16 @@ class AiSwitchResolver {
             String fallbackAction, LocalDate effectiveFrom) {
     }
 
-    private final JdbcTemplate jdbc;
+    private final AiJdbcRepository aiJdbcRepository;
     private final MastersApi masters;
     private final BusinessDateService businessDate;
 
     Optional<Switch> resolve(AiFeature feature, AiContext ctx) {
         LocalDate today = businessDate.today();
-        List<Switch> rows = jdbc.query("""
-                select distinct on (scope_type, scope_id) id, scope_type, scope_id, mode, confidence_threshold, provider,
-                       model_version, prompt_version, daily_cost_limit, allowed_hours, languages, fallback_action, effective_from
-                from cfg_ai_feature where feature_code = ? and effective_from <= ?
-                order by scope_type, scope_id, effective_from desc, id desc""",
-                (rs, i) -> new Switch(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getBigDecimal(5),
+        List<Switch> rows = aiJdbcRepository.findEffectiveSwitches((rs, i) -> new Switch(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
+                rs.getBigDecimal(5),
                         rs.getString(6), rs.getString(7), rs.getString(8), rs.getBigDecimal(9), rs.getString(10),
-                        rs.getString(11), rs.getString(12), rs.getDate(13).toLocalDate()),
-                feature.name(), today);
+                        rs.getString(11), rs.getString(12), rs.getDate(13).toLocalDate()), feature.name(), today);
         if (ctx != null && ctx.channel() != null) {
             var c = rows.stream().filter(r -> "CHANNEL".equals(r.scopeType()) && r.scopeId().equalsIgnoreCase(ctx.channel())).findFirst();
             if (c.isPresent()) {
