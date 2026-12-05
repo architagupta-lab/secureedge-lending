@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.product.service;
 
+import in.secureedge.lending.platform.product.repository.ProductJdbcRepository;
 import in.secureedge.lending.platform.product.dto.ProductCommand;
 
 import in.secureedge.lending.platform.audit.api.AuditApi;
@@ -25,7 +26,7 @@ public class ProductService implements ProductApi {
     private static final Set<String> ROUNDINGS = Set.of("NONE", "NEAREST_RUPEE", "UP_RUPEE");
 
     private final LoanProductRepository products;
-    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final ProductJdbcRepository productJdbcRepository;
     private final AuditApi audit;
 
     @Override
@@ -43,11 +44,7 @@ public class ProductService implements ProductApi {
     @Override
     @Transactional(readOnly = true)
     public Optional<ChargeDto> findCharge(String productCode, String chargeCode) {
-        return jdbc.query("""
-                select charge_code, calc_type, value, min_amount, max_amount, gst_applicable from cfg_product_charge
-                where product_code = ? and charge_code = ? and active""",
-                (rs, i) -> new ChargeDto(rs.getString(1), rs.getString(2), rs.getBigDecimal(3), rs.getBigDecimal(4),
-                        rs.getBigDecimal(5), rs.getBoolean(6)), productCode, chargeCode).stream().findFirst();
+        return productJdbcRepository.findActiveCharge(productCode, chargeCode).stream().findFirst();
     }
 
     @Transactional(readOnly = true)
