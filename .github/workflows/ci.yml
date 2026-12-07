@@ -33,14 +33,24 @@ jobs:
   dependency-check:
     # OWASP dependency check. Report-only until the team sets an NVD API key (secrets.NVD_API_KEY)
     # and agrees a CVSS threshold; then remove continue-on-error to make it a gate.
+    # Without the key the NVD download is very slow and often times out (HTTP 524), so the scan is skipped
+    # until secrets.NVD_API_KEY is set (free key: https://nvd.nist.gov/developers/request-an-api-key).
     runs-on: ubuntu-latest
     continue-on-error: true
+    env:
+      NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
     steps:
+      - name: NVD API key not set - dependency scan skipped
+        if: env.NVD_API_KEY == ''
+        run: echo "::notice::Set the NVD_API_KEY repository secret to enable the OWASP dependency scan."
       - uses: actions/checkout@v4
+        if: env.NVD_API_KEY != ''
       - uses: actions/setup-java@v4
+        if: env.NVD_API_KEY != ''
         with: { distribution: temurin, java-version: "21", cache: maven }
       - name: OWASP dependency-check
-        run: ./mvnw -B org.owasp:dependency-check-maven:12.1.0:check -DfailBuildOnCVSS=7 -DnvdApiKey=${{ secrets.NVD_API_KEY }}
+        if: env.NVD_API_KEY != ''
+        run: ./mvnw -B org.owasp:dependency-check-maven:12.1.0:check -DfailBuildOnCVSS=7 -DnvdApiKey="$NVD_API_KEY"
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: dependency-check-report, path: target/dependency-check-report.html }
+        if: always() && env.NVD_API_KEY != ''
+        with: { name: dependency-check-report, path: target/dependency-check-report.html, if-no-files-found: ignore }
