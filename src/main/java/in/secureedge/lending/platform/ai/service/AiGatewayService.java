@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.ai.service;
 
+import in.secureedge.lending.platform.ai.repository.AiJdbcRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import in.secureedge.lending.platform.ai.api.AiContext;
@@ -25,7 +26,6 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -39,7 +39,7 @@ class AiGatewayService implements AiGateway {
 
     private final AiSwitchResolver switches;
     private final Map<String, AiProvider> providers;
-    private final JdbcTemplate jdbc;
+    private final AiJdbcRepository aiJdbcRepository;
     private final ObjectMapper json;
     private final Clock clock;
     private final NotificationApi notifications;
@@ -52,11 +52,11 @@ class AiGatewayService implements AiGateway {
     @Value("${secureedge.ai.max-error-rate:0.5}")
     private BigDecimal maxErrorRate;
 
-    AiGatewayService(AiSwitchResolver switches, List<AiProvider> providers, JdbcTemplate jdbc, ObjectMapper json, Clock clock,
+    AiGatewayService(AiSwitchResolver switches, List<AiProvider> providers, AiJdbcRepository aiJdbcRepository, ObjectMapper json, Clock clock,
             NotificationApi notifications, PlatformTransactionManager txManager) {
         this.switches = switches;
         this.providers = providers.stream().collect(Collectors.toMap(AiProvider::code, Function.identity()));
-        this.jdbc = jdbc;
+        this.aiJdbcRepository = aiJdbcRepository;
         this.json = json;
         this.clock = clock;
         this.notifications = notifications;
@@ -158,39 +158,30 @@ class AiGatewayService implements AiGateway {
             JsonNode output, BigDecimal confidence, List<String> reasons, int ms, BigDecimal cost, String modelVersion,
             Status status) {
         String inputText = input == null ? null : AiInputGuard.maskPii(input).toString(); // the log never holds raw PII
-        return own.execute(tx -> jdbc.queryForObject("""
-                insert into ai_inference_log (feature_code, entity_type, entity_id, mode, status, provider, input_ref, input_masked,
-                  output, confidence, reasons, latency_ms, cost, model_version, prompt_version, applied, at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?, ?, ?, ?, ?, ?) returning id""", Long.class,
-                f.name(), ctx == null ? null : ctx.entityType(), ctx == null ? null : ctx.entityId(), mode.name(), status.name(),
-                provider, input == null ? null : sha256(input.toString()),
-                inputText == null ? null : inputText.substring(0, Math.min(inputText.length(), 4000)),
-                output == null ? null : output.toString(), confidence, write(reasons), ms, cost == null ? BigDecimal.ZERO : cost,
-                modelVersion, sw.promptVersion(), status == Status.APPLIED, Timestamp.from(clock.instant())));
+        return own.execute(tx -> aiJdbcRepository.insertInferenceLog(f.name(), ctx == null ? null : ctx.entityType(), ctx == null ? null : ctx.entityId(),
+                mode.name(), status.name(), provider, input == null ? null : sha256(input.toString()),
+                inputText == null ? null : inputText.substring(0, Math.min(inputText.length(), 4000)), output == null ? null : output.toString(), confidence,
+                write(reasons), ms, cost == null ? BigDecimal.ZERO : cost, modelVersion, sw.promptVersion(), status == Status.APPLIED,
+                Timestamp.from(clock.instant())));
     }
 
     // ------------------------------------------------------------------ guards
 
     private boolean killed() {
-        return Boolean.TRUE.equals(jdbc.queryForObject("select kill_switch from cfg_ai_global where id = 1", Boolean.class));
+        return Boolean.TRUE.equals(aiJdbcRepository.isKillSwitchOn());
     }
 
     private String suspended(AiFeature f) {
-        return jdbc.query("select reason from ai_feature_suspension where feature_code = ? and cleared_at is null",
-                rs -> rs.next() ? rs.getString(1) : null, f.name());
+        return aiJdbcRepository.findActiveSuspensionReason(f.name());
     }
 
     private boolean approved(String provider, String version) {
-        Long n = jdbc.queryForObject("select count(*) from ai_model_registry where model_code = ? and version = ? and status = 'APPROVED'",
-                Long.class, provider, version);
+        Long n = aiJdbcRepository.countApprovedModelVersions(provider, version);
         return n != null && n > 0;
     }
 
     private BigDecimal costToday(AiFeature f) {
-        return jdbc.queryForObject("""
-                select coalesce(sum(cost), 0) from ai_inference_log where feature_code = ?
-                and (at at time zone 'Asia/Kolkata')::date = ?""", BigDecimal.class, f.name(),
-                clock.instant().atZone(IST).toLocalDate());
+        return aiJdbcRepository.sumCostToday(f.name(), clock.instant().atZone(IST).toLocalDate());
     }
 
     private boolean withinHours(String hours) {
@@ -204,9 +195,7 @@ class AiGatewayService implements AiGateway {
 
     /** Blueprint 16.8: automatic OFF when the error rate crosses the limit. */
     private void checkErrorRate(AiFeature f) {
-        List<String> recent = jdbc.queryForList("""
-                select status from ai_inference_log where feature_code = ? and status not in ('OFF','KILLED')
-                order by id desc limit ?""", String.class, f.name(), errorWindow);
+        List<String> recent = aiJdbcRepository.findRecentStatuses(f.name(), errorWindow);
         long errors = recent.stream().filter("ERROR"::equals).count();
         BigDecimal limit = maxErrorRate.multiply(BigDecimal.valueOf(recent.size())).setScale(0, java.math.RoundingMode.CEILING);
         if (recent.size() >= Math.min(errorWindow, 5) && BigDecimal.valueOf(errors).compareTo(limit) >= 0) {
@@ -215,10 +204,7 @@ class AiGatewayService implements AiGateway {
     }
 
     private void suspend(AiFeature f, String reason) {
-        Integer n = own.execute(tx -> jdbc.update("""
-                insert into ai_feature_suspension (feature_code, reason, suspended_at) select ?, ?, now()
-                where not exists (select 1 from ai_feature_suspension where feature_code = ? and cleared_at is null)""",
-                f.name(), reason, f.name()));
+        Integer n = own.execute(tx -> aiJdbcRepository.insertFeatureSuspension(f.name(), reason, f.name()));
         if (n != null && n > 0) {
             log.warn("AI feature {} automatically switched OFF: {}", f, reason);
             try {

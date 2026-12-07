@@ -1,5 +1,6 @@
 package in.secureedge.lending.los.sanction.service;
 
+import in.secureedge.lending.los.sanction.repository.SanctionJdbcRepository;
 import in.secureedge.lending.los.sanction.config.SanctionProperties;
 import in.secureedge.lending.los.sanction.dto.SanctionViews;
 
@@ -43,7 +44,6 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -70,7 +70,7 @@ public class SanctionService implements SanctionApi {
     private final SanctionQueryRepository queries;
     private final SanctionProperties props;
     private final ApplicationEventPublisher events;
-    private final JdbcTemplate jdbc;
+    private final SanctionJdbcRepository sanctionJdbcRepository;
 
     public record Terms(BigDecimal amount, BigDecimal roi, int tenureMonths, List<ConditionInput> conditions,
             String remarks) {
@@ -292,10 +292,7 @@ public class SanctionService implements SanctionApi {
                 .orElse(new FeeCalculator.Fee(Money.ZERO, Money.ZERO, Money.ZERO));
         String branchCode = masters.findBranch(app.branchId()).orElseThrow().code();
         LocalDate today = businessDate.today();
-        Long next = jdbc.queryForObject("""
-                insert into los_application_counter (branch_code, year, last_no) values (?, ?, 1)
-                on conflict (branch_code, year) do update set last_no = los_application_counter.last_no + 1
-                returning last_no""", Long.class, "SAN:" + branchCode, today.getYear());
+        Long next = sanctionJdbcRepository.upsertApplicationCounter("SAN:" + branchCode, today.getYear());
         Sanction s = Sanction.builder().applicationId(app.id())
                 .sanctionNo("SAN/%s/%d/%06d".formatted(branchCode, today.getYear(), next))
                 .amount(t.amount()).roi(t.roi()).tenureMonths(t.tenureMonths()).emi(emi.amount())

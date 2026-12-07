@@ -1,5 +1,6 @@
 package in.secureedge.lending.lms.reporting.service;
 
+import in.secureedge.lending.lms.reporting.repository.ReportJdbcRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import in.secureedge.lending.lms.reporting.api.ReportDefinition;
 import in.secureedge.lending.lms.reporting.api.ReportDefinition.Table;
@@ -18,7 +19,6 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,17 +33,17 @@ public class ReportService {
     private static final Logger log = LoggerFactory.getLogger(ReportService.class);
 
     private final Map<String, ReportDefinition> reports;
-    private final JdbcTemplate jdbc;
+    private final ReportJdbcRepository reportJdbcRepository;
     private final DocumentApi documents;
     private final DataScopeService dataScope;
     private final AuditApi audit;
     private final ObjectMapper json;
 
-    ReportService(List<ReportDefinition> defs, JdbcTemplate jdbc, DocumentApi documents, DataScopeService dataScope,
+    ReportService(List<ReportDefinition> defs, ReportJdbcRepository reportJdbcRepository, DocumentApi documents, DataScopeService dataScope,
             AuditApi audit, ObjectMapper json) {
         this.reports = defs.stream().collect(Collectors.toMap(ReportDefinition::code, Function.identity(), (a, b) -> a,
                 LinkedHashMap::new));
-        this.jdbc = jdbc;
+        this.reportJdbcRepository = reportJdbcRepository;
         this.documents = documents;
         this.dataScope = dataScope;
         this.audit = audit;
@@ -72,9 +72,7 @@ public class ReportService {
     @Transactional
     public Long request(String code, Map<String, String> params, UserContext user) {
         definition(code, user);
-        Long id = jdbc.queryForObject("""
-                insert into rpt_report_request (report_code, params, status, requested_by, requested_at)
-                values (?, ?::jsonb, 'QUEUED', ?, now()) returning id""", Long.class, code, write(params), user.userId());
+        Long id = reportJdbcRepository.insertReportRequest(code, write(params), user.userId());
         audit.record("REPORT", id, "REQUEST_" + code, null, Map.of("params", params));
         return id;
     }
@@ -86,9 +84,9 @@ public class ReportService {
     }
 
     public void execute(Long requestId, UserContext user) {
-        Map<String, Object> req = jdbc.queryForMap("select * from rpt_report_request where id = ?", requestId);
+        Map<String, Object> req = reportJdbcRepository.getReportRequestById(requestId);
         String code = (String) req.get("report_code");
-        jdbc.update("update rpt_report_request set status = 'RUNNING' where id = ?", requestId);
+        reportJdbcRepository.markReportRequestRunning(requestId);
         try {
             @SuppressWarnings("unchecked")
             Map<String, String> params = json.readValue(req.get("params").toString(), Map.class);
@@ -96,21 +94,16 @@ public class ReportService {
             byte[] csv = Csv.of(t);
             var doc = documents.storeGeneratedFile("REPORT", requestId, "REPORT", code + "-" + requestId + ".csv",
                     "text/csv", csv);
-            jdbc.update("update rpt_report_request set status = 'READY', document_id = ?, row_count = ?, summary = ?::jsonb, "
-                    + "finished_at = now() where id = ?", doc.id(), t.rows().size(), write(t.summary()), requestId);
+            reportJdbcRepository.markReportRequestReady(doc.id(), t.rows().size(), write(t.summary()), requestId);
         } catch (Exception e) {
             log.error("Report {} #{} failed", code, requestId, e);
-            jdbc.update("update rpt_report_request set status = 'FAILED', error = ?, finished_at = now() where id = ?",
-                    e.getClass().getSimpleName() + ": " + e.getMessage(), requestId);
+            reportJdbcRepository.markReportRequestFailed(e.getClass().getSimpleName() + ": " + e.getMessage(), requestId);
         }
     }
 
     /** The user's own requests plus system-generated files (e.g. month-end CIC) they are allowed to see. */
     public List<Map<String, Object>> myRequests(UserContext user) {
-        return jdbc.queryForList("""
-                select id, report_code, params::text as params, status, row_count, summary::text as summary, requested_at, finished_at,
-                       error, requested_by = 0 as system_generated
-                from rpt_report_request where requested_by = ? or requested_by = 0 order by id desc limit 100""", user.userId())
+        return reportJdbcRepository.findReportRequestsByUser(user.userId())
                 .stream().filter(r -> !Boolean.TRUE.equals(r.get("system_generated"))
                         || user.hasPermission(reports.get((String) r.get("report_code")).permission())).toList();
     }
@@ -118,7 +111,7 @@ public class ReportService {
     /** Download (requester, or anyone allowed to run a system file's report; audited with what was exported). */
     @Transactional
     public DocumentApi.DocumentContent download(Long requestId, UserContext user) {
-        Map<String, Object> r = jdbc.queryForList("select * from rpt_report_request where id = ?", requestId).stream().findFirst()
+        Map<String, Object> r = reportJdbcRepository.findReportRequestById(requestId).stream().findFirst()
                 .orElseThrow(() -> new NotFoundException("RPT-404", "Report not found"));
         long requester = ((Number) r.get("requested_by")).longValue();
         boolean systemFile = requester == 0 && user.hasPermission(reports.get((String) r.get("report_code")).permission());

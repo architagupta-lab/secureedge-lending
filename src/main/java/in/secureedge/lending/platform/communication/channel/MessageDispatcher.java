@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.communication.channel;
 
+import in.secureedge.lending.platform.communication.repository.MessageJdbcRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import in.secureedge.lending.platform.ai.api.AiContext;
@@ -36,7 +37,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -61,7 +61,7 @@ public class MessageDispatcher {
 
     public enum Result { SENT, NOT_NOW, SUPPRESSED, FAILED, EXPIRED, SKIPPED }
 
-    private final JdbcTemplate jdbc;
+    private final MessageJdbcRepository messageJdbcRepository;
     private final CommunicationRules rules;
     private final CustomerApi customers;
     private final NotificationApi notifications;
@@ -87,11 +87,11 @@ public class MessageDispatcher {
     @Value("${secureedge.communication.payment-link-validity-days:3}")
     private int linkValidityDays;
 
-    public MessageDispatcher(JdbcTemplate jdbc, CommunicationRules rules, CustomerApi customers, NotificationApi notifications,
+    public MessageDispatcher(MessageJdbcRepository messageJdbcRepository, CommunicationRules rules, CustomerApi customers, NotificationApi notifications,
             WhatsAppPort whatsApp, EmailPort email, PushPort push, VoicePort voice, PaymentLinkPort paymentLinks,
             DocumentApi documents, AiGateway ai, PiiCrypto crypto, BusinessDateService businessDate,
             ApplicationEventPublisher events, ObjectMapper json, PlatformTransactionManager tm) {
-        this.jdbc = jdbc;
+        this.messageJdbcRepository = messageJdbcRepository;
         this.rules = rules;
         this.customers = customers;
         this.notifications = notifications;
@@ -112,16 +112,12 @@ public class MessageDispatcher {
 
     /** All due messages (scheduled every few minutes; also callable by operations). @return messages sent */
     public int dispatchDue() {
-        return dispatch(jdbc.queryForList("""
-                select id from com_message where status = 'QUEUED' and send_on <= ? order by id limit ?""", Long.class,
-                businessDate.today(), BATCH));
+        return dispatch(messageJdbcRepository.findDueMessageIds(businessDate.today(), BATCH));
     }
 
     /** Due messages of one loan - right after an event (disbursal, bounce, closure) commits. */
     public int dispatchLoan(Long loanId) {
-        return dispatch(jdbc.queryForList("""
-                select id from com_message where status = 'QUEUED' and loan_account_id = ? and send_on <= ? order by id""",
-                Long.class, loanId, businessDate.today()));
+        return dispatch(messageJdbcRepository.findDueMessageIdsForLoan(loanId, businessDate.today()));
     }
 
     @Scheduled(cron = "${secureedge.communication.dispatch-cron:0 */5 * * * *}", zone = "Asia/Kolkata")
@@ -153,11 +149,7 @@ public class MessageDispatcher {
     // ------------------------------------------------------------------ one message
 
     private Result dispatchOne(Long id) {
-        Map<String, Object> m = jdbc.query("""
-                select id, loan_account_id, customer_id, step_id, dedupe_key, channel, template_code, category, mandatory, language,
-                  params::text as params, attachment_doc_ids, send_on, send_from, send_to, expires_on, attempts
-                from com_message where id = ? and status = 'QUEUED' for update skip locked""",
-                rs -> rs.next() ? row(rs) : null, id);
+        Map<String, Object> m = messageJdbcRepository.lockQueuedMessage(rs -> rs.next() ? row(rs) : null, id);
         if (m == null) {
             return Result.SKIPPED;
         }
@@ -206,8 +198,7 @@ public class MessageDispatcher {
             };
         } catch (RuntimeException e) {
             int attempts = (Integer) m.get("attempts") + 1;
-            jdbc.update("update com_message set attempts = ?, status = ?, status_reason = ? where id = ?", attempts,
-                    attempts >= 3 ? "FAILED" : "QUEUED", "PROVIDER_ERROR " + e.getClass().getSimpleName(), id);
+            messageJdbcRepository.updateMessageRetry(attempts, attempts >= 3 ? "FAILED" : "QUEUED", "PROVIDER_ERROR " + e.getClass().getSimpleName(), id);
             log.warn("Message {} via {} failed (attempt {}): {}", id, channel, attempts, e.getMessage());
             return Result.FAILED;
         }
@@ -349,8 +340,7 @@ public class MessageDispatcher {
         if (mode == AiMode.ASSIST) {
             events.publishEvent(new HumanContactRequested(loanId, c.customerId(), "VOICE_BOT_ASSIST",
                     "Voice bot in ASSIST mode - call the borrower using script " + m.get("template_code")));
-            jdbc.update("update com_message set status = 'SENT', sent_at = ?, attempts = attempts + 1, status_reason = ?, "
-                    + "dest_masked = 'TELECALLER' where id = ?", Timestamp.from(rules.now()), "HANDED_TO_TELECALLER", m.get("id"));
+            messageJdbcRepository.markMessageSentToTelecaller(Timestamp.from(rules.now()), "HANDED_TO_TELECALLER", m.get("id"));
             return Result.SENT;
         }
         var script = rules.approvedScript((String) m.get("template_code"), p.language());
@@ -369,10 +359,7 @@ public class MessageDispatcher {
         String text = render(script.get().body(), sp);
         String callId = voice.placeCall(c.mobile(), script.get().code(), script.get().version(), script.get().language(), text,
                 "COM-" + m.get("id"));
-        jdbc.update("""
-                insert into com_call (loan_account_id, customer_id, message_id, agent_type, script_code, script_version,
-                  provider_call_id, status, start_at, retain_until) values (?, ?, ?, 'AI', ?, ?, ?, 'PLACED', ?, ?)""",
-                loanId, c.customerId(), m.get("id"), script.get().code(), script.get().version(), callId,
+        messageJdbcRepository.insertCall(loanId, c.customerId(), m.get("id"), script.get().code(), script.get().version(), callId,
                 Timestamp.from(rules.now()), businessDate.today().plusDays(retentionDays));
         return sent(m, callId, Masking.last4(c.mobile()), crypto.hash(c.mobile()), mask(text, c), script.get().language());
     }
@@ -385,8 +372,7 @@ public class MessageDispatcher {
         };
         events.publishEvent(new HumanContactRequested((Long) m.get("loan_account_id"), (Long) m.get("customer_id"), "JOURNEY",
                 reason));
-        jdbc.update("update com_message set status = 'SENT', sent_at = ?, attempts = attempts + 1, dest_masked = 'TELECALLER', "
-                + "content_masked = ? where id = ?", Timestamp.from(rules.now()), reason, m.get("id"));
+        messageJdbcRepository.markMessageSentToTelecallerWithContent(Timestamp.from(rules.now()), reason, m.get("id"));
         return Result.SENT;
     }
 
@@ -394,10 +380,7 @@ public class MessageDispatcher {
 
     private Result sent(Map<String, Object> m, String providerRef, String destMasked, String destHash, String content,
             String language) {
-        jdbc.update("""
-                update com_message set status = 'SENT', sent_at = ?, attempts = attempts + 1, provider_ref = ?, dest_masked = ?,
-                  dest_hash = ?, content_masked = ?, language = coalesce(?, language), status_reason = null where id = ?""",
-                Timestamp.from(rules.now()), providerRef, destMasked, destHash,
+        messageJdbcRepository.markMessageSent(Timestamp.from(rules.now()), providerRef, destMasked, destHash,
                 content == null ? null : content.substring(0, Math.min(content.length(), 2000)), language, m.get("id"));
         return Result.SENT;
     }
@@ -419,24 +402,16 @@ public class MessageDispatcher {
         if (m.get("step_id") == null || !FALLBACK_REASONS.contains(reason) || key.endsWith("/FB")) {
             return Result.SUPPRESSED;
         }
-        var fb = jdbc.query("select fallback_channel, fallback_template from com_journey_step where id = ?",
-                rs -> rs.next() && rs.getString(1) != null ? new String[] {rs.getString(1), rs.getString(2)} : null,
-                m.get("step_id"));
+        var fb = messageJdbcRepository.findFallback(m.get("step_id"));
         if (fb == null) {
             return Result.SUPPRESSED;
         }
-        Long fbId = jdbc.query("""
-                insert into com_message (loan_account_id, customer_id, step_id, dedupe_key, channel, template_code, category, mandatory,
-                  language, params, attachment_doc_ids, send_on, send_from, send_to, expires_on, status, status_reason)
-                select loan_account_id, customer_id, step_id, dedupe_key || '/FB', ?, ?, category, mandatory, language, params,
-                  attachment_doc_ids, send_on, send_from, send_to, expires_on, 'QUEUED', ?
-                from com_message where id = ? on conflict (dedupe_key) do nothing returning id""",
-                rs -> rs.next() ? rs.getLong(1) : null, fb[0], fb[1], "FALLBACK_FOR " + reason, m.get("id"));
+        Long fbId = messageJdbcRepository.upsertMessage(fb[0], fb[1], "FALLBACK_FOR " + reason, m.get("id"));
         return fbId == null ? Result.SUPPRESSED : dispatchOne(fbId);
     }
 
     private void status(Long id, String status, String reason) {
-        jdbc.update("update com_message set status = ?, status_reason = ? where id = ?", status, reason, id);
+        messageJdbcRepository.updateMessageStatus(status, reason, id);
     }
 
     /** Creates (once per message) a UPI link for the amount the step asked to collect. */
@@ -448,10 +423,7 @@ public class MessageDispatcher {
         }
         LocalDate expires = businessDate.today().plusDays(linkValidityDays);
         var link = paymentLinks.create(params.get("loanNo"), amount, expires, "COM-" + m.get("id"));
-        jdbc.update("""
-                insert into com_payment_link (link_id, loan_account_id, loan_no, amount, url, status, expires_on)
-                values (?, ?, ?, ?, ?, 'ACTIVE', ?)""", link.linkId(), m.get("loan_account_id"), params.get("loanNo"), amount,
-                link.url(), expires);
+        messageJdbcRepository.insertPaymentLink(link.linkId(), m.get("loan_account_id"), params.get("loanNo"), amount, link.url(), expires);
         params.put("payLink", link.url());
     }
 

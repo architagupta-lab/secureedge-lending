@@ -1,12 +1,12 @@
 package in.secureedge.lending.lms.collection.service;
 
+import in.secureedge.lending.lms.collection.repository.CollectionJdbcRepository;
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi;
 import in.secureedge.lending.platform.batch.api.EodJob;
 import in.secureedge.lending.platform.communication.api.CommunicationApi;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,7 +21,7 @@ class ReminderJourneyJob implements EodJob {
 
     private final LoanAccountApi loans;
     private final CommunicationApi communication;
-    private final JdbcTemplate jdbc;
+    private final CollectionJdbcRepository collectionJdbcRepository;
 
     @Override
     public int order() {
@@ -44,13 +44,8 @@ class ReminderJourneyJob implements EodJob {
         var facts = loans.communicationFacts(loanId, date);
         boolean riskNeeded = facts.dpd() > 0 || facts.nextDueDate() != null && !facts.nextDueDate().isAfter(date.plusDays(8));
         if (riskNeeded) {
-            int bounces = count(jdbc.queryForObject("""
-                    select count(*) from lms_nach_presentation where loan_account_id = ? and status = 'BOUNCED'
-                    and presentation_date > ?""", Integer.class, loanId, date.minusDays(180)));
-            int broken = count(jdbc.queryForObject("""
-                    select count(*) from lms_collection_activity a join lms_collection_case c on c.id = a.case_id
-                    where c.loan_account_id = ? and a.type = 'PTP' and a.ptp_status = 'BROKEN' and a.ptp_date > ?""",
-                    Integer.class, loanId, date.minusDays(180)));
+            int bounces = count(collectionJdbcRepository.countBouncesSince(loanId, date.minusDays(180)));
+            int broken = count(collectionJdbcRepository.countBrokenPromisesSince(loanId, date.minusDays(180)));
             facts = facts.withRisk(bounces, broken);
         }
         communication.evaluateDaily(facts, date);

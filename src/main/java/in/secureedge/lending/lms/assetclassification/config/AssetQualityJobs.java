@@ -1,5 +1,6 @@
 package in.secureedge.lending.lms.assetclassification.config;
 
+import in.secureedge.lending.lms.assetclassification.repository.AssetQualityJdbcRepository;
 import in.secureedge.lending.lms.assetclassification.service.AssetQualityService;
 
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi;
@@ -9,7 +10,6 @@ import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 /** EOD #7 AssetClassificationJob (per borrower) and month-end ProvisioningJob (Blueprint 13.1 / 13.1b). */
 @Configuration
@@ -18,7 +18,7 @@ class AssetQualityJobs {
 
     private final AssetQualityService service;
     private final LoanAccountApi loans;
-    private final JdbcTemplate jdbc;
+    private final AssetQualityJdbcRepository assetQualityJdbcRepository;
 
     @Bean
     EodJob assetClassificationJob() {
@@ -83,11 +83,8 @@ class AssetQualityJobs {
                     return d;
                 }
                 LocalDate prevEnd = d.withDayOfMonth(1).minusDays(1);
-                Long earlierRuns = jdbc.queryForObject("""
-                        select count(*) from bat_job_run where job_name = 'ProvisioningJob'
-                        and business_date >= ? and business_date < ? and status like 'COMPLETED%'""", Long.class, prevEnd, d);
-                Long loansThen = jdbc.queryForObject(
-                        "select count(*) from lms_disbursal where status = 'SUCCESS' and value_date <= ?", Long.class, prevEnd);
+                Long earlierRuns = assetQualityJdbcRepository.countProvisioningRunsBetween(prevEnd, d);
+                Long loansThen = assetQualityJdbcRepository.countSuccessfulDisbursalsUpTo(prevEnd);
                 return earlierRuns == 0 && loansThen > 0 ? prevEnd : null;
             }
         };

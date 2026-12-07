@@ -5,6 +5,7 @@ import in.secureedge.lending.lms.closure.api.ClosureApi;
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi;
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi.LoanView;
 import in.secureedge.lending.lms.repayment.api.RepaymentApi;
+import in.secureedge.lending.lms.servicing.repository.ServicingJdbcRepository;
 import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.batch.api.BusinessDateService;
 import in.secureedge.lending.platform.common.security.UserContext;
@@ -22,7 +23,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,7 +41,7 @@ public class ServicingService {
     private final BusinessDateService businessDate;
     private final DataScopeService dataScope;
     private final AuditApi audit;
-    private final JdbcTemplate jdbc;
+    private final ServicingJdbcRepository servicingRepository;
 
     @Value("${secureedge.sanction.gst-percent:18}")
     private BigDecimal gstPercent;
@@ -52,12 +52,7 @@ public class ServicingService {
         requireServiced(l);
         LocalDate today = businessDate.today();
         ForeclosureCalculator.Quote q = compute(l, today);
-        Long id = jdbc.queryForObject("""
-                insert into lms_foreclosure_quote (loan_account_id, quote_date, principal, dues, charges, interest_days,
-                  broken_interest, foreclosure_charge, foreclosure_gst, excess, total, charge_waived, status, created_by)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ISSUED', ?) returning id""", Long.class, loanId, today,
-                q.principal(), q.dues(), q.charges(), q.interestDays(), q.brokenInterest(), q.foreclosureCharge(),
-                q.foreclosureGst(), q.excess(), q.total(), q.chargeWaivedByRegulation(), user.userId());
+        Long id = servicingRepository.insertForeclosureQuote(loanId, today, q, user.userId());
         audit.record(AUDIT, loanId, "FORECLOSURE_QUOTE", null, Map.of("quoteId", id, "total", q.total()));
         return quoteView(id);
     }
@@ -91,11 +86,9 @@ public class ServicingService {
         loans.bookBrokenInterest(loanId, ref, interest, today);
         loans.settleFromExcess(loanId, ref, today, interest, principalLeft);
         closure.close(loanId, "FORECLOSED", today);
-        jdbc.update("update lms_foreclosure_quote set status = 'USED', receipt_id = ? where id = ?", r.receiptId(), quoteId);
-        jdbc.update("""
-                insert into lms_modification (loan_account_id, type, effective_date, amount, old_emi, new_emi, old_tenure,
-                  new_tenure, reference, created_by) values (?, 'FORECLOSURE', ?, ?, ?, null, ?, null, ?, ?)""",
-                loanId, today, amount, l.emi(), l.tenureMonths(), r.receiptNo(), user.userId());
+        servicingRepository.markQuoteUsed(quoteId, r.receiptId());
+        servicingRepository.insertForeclosureModification(loanId, today, amount, l.emi(), l.tenureMonths(), r.receiptNo(),
+                user.userId());
         audit.record(AUDIT, loanId, "FORECLOSED", null, Map.of("quoteId", quoteId, "amount", amount, "receipt", r.receiptNo()));
         Map<String, Object> out = new LinkedHashMap<>(quoteView(quoteId));
         out.put("receiptNo", r.receiptNo());
@@ -149,11 +142,8 @@ public class ServicingService {
             remaining = EmiCalculator.tenureFor(Money.of(newPrincipal), rate, Money.of(newEmi));
         }
         loans.reschedule(loanId, newEmi, remaining, "PART_PREPAYMENT " + option);
-        jdbc.update("""
-                insert into lms_modification (loan_account_id, type, effective_date, amount, old_emi, new_emi, old_tenure,
-                  new_tenure, reference, created_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", loanId,
-                "PART_PREPAYMENT_" + option, today, r.toExcess(), l.emi(), newEmi, l.tenureMonths(),
-                f.nextInstallmentNo() - 1 + remaining, r.receiptNo(), user.userId());
+        servicingRepository.insertModification(loanId, "PART_PREPAYMENT_" + option, today, r.toExcess(), l.emi(), newEmi,
+                l.tenureMonths(), f.nextInstallmentNo() - 1 + remaining, r.receiptNo(), user.userId());
         audit.record(AUDIT, loanId, "PART_PREPAYMENT", Map.of("emi", l.emi(), "tenure", l.tenureMonths()),
                 Map.of("emi", newEmi, "remaining", remaining, "principalPaid", r.toExcess(), "charge", charge, "gst", gst));
         return Map.of("receiptNo", r.receiptNo(), "principalReduced", r.toExcess(), "charge", charge.add(gst),
@@ -179,13 +169,10 @@ public class ServicingService {
         var p = products.findEffective(l.productCode(), businessDate.today()).orElseThrow();
         BigDecimal emi = EmiCalculator.emi(Money.of(principal), new Rate(newRoi), amortising,
                 EmiCalculator.EmiRounding.valueOf(p.emiRounding())).amount();
-        Long id = jdbc.queryForObject("""
-                insert into lms_restructure_request (loan_account_id, roi, amortising_installments, interest_only_months, reason,
-                  principal_after, preview_emi, requested_by, requested_at, status)
-                values (?, ?, ?, ?, ?, ?, ?, ?, now(), 'REQUESTED') returning id""", Long.class, loanId, newRoi, amortising,
-                interestOnly, reason, principal, emi, user.userId());
+        Long id = servicingRepository.insertRestructureRequest(loanId, newRoi, amortising, interestOnly, reason, principal, emi,
+                user.userId());
         audit.record(AUDIT, loanId, "RESTRUCTURE_REQUESTED", null, Map.of("requestId", id, "emi", emi, "reason", reason));
-        return jdbc.queryForMap("select * from lms_restructure_request where id = ?", id);
+        return servicingRepository.getRestructureRequest(id);
     }
 
     /** Approve (checker != maker): execute, downgrade a standard account to sub-standard (RBI), record the change. */
@@ -193,9 +180,8 @@ public class ServicingService {
     public Map<String, Object> approveRestructure(Long loanId, Long requestId, UserContext user) {
         businessDate.requireOpen(); // no money postings while EOD holds the day
         LoanView l = visible(loanId, user);
-        Map<String, Object> r = jdbc.queryForList("""
-                select * from lms_restructure_request where id = ? and loan_account_id = ? and status = 'REQUESTED'""",
-                requestId, loanId).stream().findFirst().orElseThrow(() -> new NotFoundException("SRV-404", "No pending request"));
+        Map<String, Object> r = servicingRepository.findPendingRestructureRequest(requestId, loanId)
+                .orElseThrow(() -> new NotFoundException("SRV-404", "No pending request"));
         if (java.util.Objects.equals(((Number) r.get("requested_by")).longValue(), user.userId())) {
             throw new in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException("SRV-110",
                     "Maker-checker: the requester cannot approve the restructure");
@@ -207,24 +193,20 @@ public class ServicingService {
         if (!in.secureedge.lending.platform.common.finance.AssetClassifier.isNpaClass(l.assetClass())) {
             loans.applyClassification(loanId, "SUB_STANDARD", today, today);
         }
-        jdbc.update("update lms_restructure_request set status = 'APPROVED', approved_by = ?, approved_at = now() where id = ?",
-                user.userId(), requestId);
-        jdbc.update("""
-                insert into lms_modification (loan_account_id, type, effective_date, amount, old_emi, new_emi, old_tenure,
-                  new_tenure, reference, created_by) values (?, 'RESTRUCTURE', ?, ?, ?, ?, ?, ?, ?, ?)""",
-                loanId, today, r.get("principal_after"), l.emi(), emi, l.tenureMonths(),
-                loans.find(loanId).orElseThrow().tenureMonths(), "RSTREQ-" + requestId, user.userId());
+        servicingRepository.approveRestructureRequest(requestId, user.userId());
+        servicingRepository.insertRestructureModification(loanId, today, r.get("principal_after"), l.emi(), emi,
+                l.tenureMonths(), loans.find(loanId).orElseThrow().tenureMonths(), "RSTREQ-" + requestId, user.userId());
         audit.record(AUDIT, loanId, "RESTRUCTURED", Map.of("emi", l.emi(), "assetClass", l.assetClass()),
                 Map.of("emi", emi, "requestId", requestId));
         return Map.of("newEmi", emi, "loan", loans.find(loanId).orElseThrow());
     }
 
     public java.util.List<Map<String, Object>> restructureRequests(Long loanId) {
-        return jdbc.queryForList("select * from lms_restructure_request where loan_account_id = ? order by id desc", loanId);
+        return servicingRepository.findRestructureRequests(loanId);
     }
 
     public java.util.List<Map<String, Object>> modifications(Long loanId) {
-        return jdbc.queryForList("select * from lms_modification where loan_account_id = ? order by id desc", loanId);
+        return servicingRepository.findModifications(loanId);
     }
 
     // ------------------------------------------------------------------ internals
@@ -242,7 +224,7 @@ public class ServicingService {
     }
 
     private Map<String, Object> quoteView(Long id) {
-        return jdbc.queryForList("select * from lms_foreclosure_quote where id = ?", id).stream().findFirst()
+        return servicingRepository.findQuote(id)
                 .orElseThrow(() -> new NotFoundException("SRV-404", "Quote not found"));
     }
 

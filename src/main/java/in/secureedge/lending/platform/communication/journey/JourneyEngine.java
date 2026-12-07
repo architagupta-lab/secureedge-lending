@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.communication.journey;
 
+import in.secureedge.lending.platform.communication.repository.JourneyJdbcRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import in.secureedge.lending.platform.ai.api.AiContext;
@@ -21,7 +22,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -36,7 +36,7 @@ public class JourneyEngine {
 
     private static final Duration CACHE_TTL = Duration.ofSeconds(60);
 
-    private final JdbcTemplate jdbc;
+    private final JourneyJdbcRepository journeyJdbcRepository;
     private final AiGateway ai;
     private final BusinessDateService businessDate;
     private final MessageDispatcher dispatcher;
@@ -45,9 +45,9 @@ public class JourneyEngine {
     private final Clock clock;
     private volatile Cache cache;
 
-    public JourneyEngine(JdbcTemplate jdbc, AiGateway ai, BusinessDateService businessDate, MessageDispatcher dispatcher,
+    public JourneyEngine(JourneyJdbcRepository journeyJdbcRepository, AiGateway ai, BusinessDateService businessDate, MessageDispatcher dispatcher,
             CommunicationRules rules, ObjectMapper json, Clock clock) {
-        this.jdbc = jdbc;
+        this.journeyJdbcRepository = journeyJdbcRepository;
         this.ai = ai;
         this.businessDate = businessDate;
         this.dispatcher = dispatcher;
@@ -124,10 +124,7 @@ public class JourneyEngine {
             if (s.frequencyCap() == 0) {
                 key = s.id() + "/" + f.loanId() + "/E" + episode;
             } else {
-                LocalDate last = jdbc.query("""
-                        select max(send_on) from com_message where step_id = ? and loan_account_id = ? and send_on >= ?
-                        and dedupe_key not like '%/FB'""", rs -> rs.next() && rs.getDate(1) != null ? rs.getDate(1).toLocalDate() : null,
-                        s.id(), f.loanId(), episode);
+                LocalDate last = journeyJdbcRepository.findLastSendDate(s.id(), f.loanId(), episode);
                 if (last != null && ChronoUnit.DAYS.between(last, morning) < s.frequencyCap()) {
                     continue;
                 }
@@ -158,14 +155,7 @@ public class JourneyEngine {
     }
 
     private Cache load() {
-        List<Step> all = jdbc.query("""
-                select s.id, s.step_no, s.trigger, s.offset_days, s.dpd_from, s.dpd_to, s.condition, s.channel, s.template_code,
-                  s.category, s.mandatory, s.ai_enabled, s.hours_from, s.hours_to, s.frequency_cap
-                from com_journey_step s join com_journey j on j.code = s.journey_code
-                where s.active and j.active order by s.journey_code, s.step_no""", (rs, i) -> new Step(rs.getLong(1), rs.getInt(2),
-                rs.getString(3), rs.getInt(4), (Integer) rs.getObject(5, Integer.class), (Integer) rs.getObject(6, Integer.class),
-                rs.getString(7), rs.getString(8), rs.getString(9), rs.getString(10), rs.getBoolean(11), rs.getBoolean(12),
-                rs.getTime(13).toLocalTime(), rs.getTime(14).toLocalTime(), rs.getInt(15)));
+        List<Step> all = journeyJdbcRepository.findActiveSteps();
         return new Cache(clock.instant(), all.stream().collect(Collectors.groupingBy(Step::trigger)));
     }
 
@@ -196,21 +186,13 @@ public class JourneyEngine {
                 }
             }
         }
-        return jdbc.update("""
-                insert into com_message (loan_account_id, customer_id, step_id, dedupe_key, channel, template_code, category, mandatory,
-                  params, attachment_doc_ids, send_on, send_from, send_to, expires_on, status, ai_inference_id)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, 'QUEUED', ?) on conflict (dedupe_key) do nothing""",
-                f.loanId(), f.customerId(), s.id(), key, s.channel(), s.template(), s.category(), s.mandatory(), write(params),
-                f.attachmentDocIds().isEmpty() ? null : f.attachmentDocIds().stream().map(String::valueOf)
-                        .collect(Collectors.joining(",")), sendOn, from, s.to(), expires.isBefore(sendOn) ? sendOn : expires,
-                inference) > 0;
+        return journeyJdbcRepository.upsertMessage(f.loanId(), f.customerId(), s.id(), key, s.channel(), s.template(), s.category(), s.mandatory(),
+                write(params), f.attachmentDocIds().isEmpty() ? null : f.attachmentDocIds().stream().map(String::valueOf)
+                        .collect(Collectors.joining(",")), sendOn, from, s.to(), expires.isBefore(sendOn) ? sendOn : expires, inference) > 0;
     }
 
     private List<Integer> engagedHours(Long customerId) {
-        return jdbc.queryForList("""
-                select extract(hour from coalesce(read_at, sent_at) at time zone 'Asia/Kolkata')::int from com_message
-                where customer_id = ? and (read_at is not null or status = 'REPLIED') order by id desc limit 20""",
-                Integer.class, customerId);
+        return journeyJdbcRepository.findPreferredContactHours(customerId);
     }
 
     private static Map<String, String> base(LoanFacts f) {

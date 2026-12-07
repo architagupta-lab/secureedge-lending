@@ -1,10 +1,10 @@
 package in.secureedge.lending.platform.integration.client.outbox;
 
+import in.secureedge.lending.platform.integration.repository.OutboxJdbcRepository;
 import in.secureedge.lending.platform.batch.api.EodJob;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -19,7 +19,7 @@ class EodPreCheckJob implements EodJob {
 
     static final List<String> MONEY_EVENTS = List.of("CBS_DISBURSE", "CBS_REFUND");
 
-    private final JdbcTemplate jdbc;
+    private final OutboxJdbcRepository outboxJdbcRepository;
 
     @Override
     public int order() {
@@ -43,9 +43,7 @@ class EodPreCheckJob implements EodJob {
 
     @Override
     public void process(Long ignored, LocalDate d) {
-        Long pending = jdbc.queryForObject("""
-                select count(*) from int_outbox where status = 'PENDING' and event_type in ('CBS_DISBURSE','CBS_REFUND')""",
-                Long.class);
+        Long pending = outboxJdbcRepository.countPendingCbsEvents();
         if (pending != null && pending > 0) {
             throw new IllegalStateException(pending + " CBS payout(s) still pending in the outbox - let them settle "
                     + "(or fail and be handled) before EOD; see docs/runbooks/eod-failure.md");

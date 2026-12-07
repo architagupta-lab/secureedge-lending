@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.accounting.service;
 
+import in.secureedge.lending.platform.accounting.repository.AccountingJdbcRepository;
 import in.secureedge.lending.platform.accounting.api.AccountingApi;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -7,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 class AccountingService implements AccountingApi {
 
-    private final JdbcTemplate jdbc;
+    private final AccountingJdbcRepository accountingJdbcRepository;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -26,8 +26,7 @@ class AccountingService implements AccountingApi {
         if (dr.compareTo(cr) != 0 || dr.signum() <= 0) {
             throw new IllegalStateException("Unbalanced journal " + txnRef + ": DR " + dr + " CR " + cr);
         }
-        Map<String, String> codes = jdbc.query("select logical_account, gl_code from acc_gl_code where active",
-                (rs, i) -> Map.entry(rs.getString(1), rs.getString(2))).stream()
+        Map<String, String> codes = accountingJdbcRepository.findActiveGlCodes().stream()
                 .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
         for (Line l : lines) {
             if (l.amount().signum() == 0) {
@@ -37,9 +36,7 @@ class AccountingService implements AccountingApi {
             if (gl == null) {
                 throw new IllegalStateException("No GL code mapped for logical account " + l.account());
             }
-            jdbc.update("""
-                    insert into acc_gl_entry (txn_ref, gl_code, logical_account, branch_id, dr_cr, amount, value_date)
-                    values (?, ?, ?, ?, ?, ?, ?)""", txnRef, gl, l.account(), branchId, l.drCr(), l.amount(), valueDate);
+            accountingJdbcRepository.insertGlEntry(txnRef, gl, l.account(), branchId, l.drCr(), l.amount(), valueDate);
         }
     }
 

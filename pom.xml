@@ -32,7 +32,8 @@
         <spring-modulith.version>1.3.1</spring-modulith.version>
         <springdoc.version>2.7.0</springdoc.version>
         <archunit.version>1.3.0</archunit.version>
-        <testcontainers.version>1.20.4</testcontainers.version>
+        <!-- Docker Engine 29 (GitHub runners) needs API 1.44+; Testcontainers 1.20.x cannot connect -->
+        <testcontainers.version>1.21.4</testcontainers.version>
     </properties>
 
     <dependencyManagement>

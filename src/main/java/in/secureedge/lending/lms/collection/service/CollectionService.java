@@ -1,5 +1,6 @@
 package in.secureedge.lending.lms.collection.service;
 
+import in.secureedge.lending.lms.collection.repository.CollectionJdbcRepository;
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi;
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi.LoanView;
 import in.secureedge.lending.lms.repayment.api.RepaymentApi;
@@ -31,7 +32,6 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -43,7 +43,7 @@ public class CollectionService implements EodJob {
     private static final String AUDIT = "LMS_COLLECTION";
     private static final Set<String> CONTACT_TYPES = Set.of("CALL", "VISIT");
 
-    private final JdbcTemplate jdbc;
+    private final CollectionJdbcRepository collectionJdbcRepository;
     private final LoanAccountApi loans;
     private final RepaymentApi repayment;
     private final UserApi users;
@@ -76,10 +76,7 @@ public class CollectionService implements EodJob {
 
     @Override
     public List<Long> items(LocalDate d) {
-        return jdbc.queryForList("""
-                select id from lms_loan_account where (dpd > 0 and status in ('ACTIVE','OVERDUE','NPA','RESTRUCTURED'))
-                  or status = 'WRITTEN_OFF'
-                union select loan_account_id from lms_collection_case where status = 'OPEN'""", Long.class);
+        return collectionJdbcRepository.findLoanIdsNeedingCollection();
     }
 
     /** Opens / re-buckets / closes the loan's case and settles promises due. Idempotent per day. */
@@ -94,28 +91,23 @@ public class CollectionService implements EodJob {
         if (!overdue) {
             if (c != null) {
                 String reason = "CLOSED".equals(l.status()) ? "LOAN_CLOSED" : "PAID";
-                jdbc.update("update lms_collection_case set status = 'CLOSED', closed_on = ?, close_reason = ? where id = ?",
-                        date, reason, c.get("id"));
+                collectionJdbcRepository.closeCase(date, reason, c.get("id"));
                 settlePromises((Long) c.get("id"), loanId, date, true);
                 audit.record(AUDIT, (Long) c.get("id"), "CASE_CLOSED", null, Map.of("reason", reason));
             }
             return;
         }
-        Map<String, Object> strategy = jdbc.queryForMap("""
-                select bucket, channel, reminder_template from cfg_collection_strategy
-                where ? between from_dpd and to_dpd and active""", l.dpd());
+        Map<String, Object> strategy = collectionJdbcRepository.getStrategyForDpd(l.dpd());
         String channel = (String) strategy.get("channel");
         if (c == null) {
             Long agent = allocate(l.branchId());
-            Long id = jdbc.queryForObject("""
-                    insert into lms_collection_case (loan_account_id, opened_on, status, bucket, channel, assigned_agent,
-                      assigned_on, reminder_pending) values (?, ?, 'OPEN', ?, ?, ?, ?, ?) returning id""", Long.class,
-                    loanId, date, strategy.get("bucket"), channel, agent, date, strategy.get("reminder_template") != null);
+            Long id = collectionJdbcRepository.insertCaseWithReminder(loanId, date, strategy.get("bucket"), channel, agent, date,
+                    strategy.get("reminder_template") != null);
             audit.record(AUDIT, id, "CASE_OPENED", null, Map.of("loanNo", l.loanNo(), "dpd", l.dpd(),
                     "agent", String.valueOf(agent)));
         } else {
             if (!channel.equals(c.get("channel"))) {
-                jdbc.update("update lms_collection_case set channel = ? where id = ?", channel, c.get("id"));
+                collectionJdbcRepository.updateCaseChannel(channel, c.get("id"));
                 activity((Long) c.get("id"), null, "ESCALATION", channel, "Bucket " + strategy.get("bucket") + " at DPD " + l.dpd(),
                         null, null);
                 if ("LEGAL".equals(channel)) {
@@ -125,10 +117,7 @@ public class CollectionService implements EodJob {
             }
             // typed boolean, not "? is not null": an untyped NULL parameter (90+ bucket has no template) is a SQL error
             boolean remind = strategy.get("reminder_template") != null;
-            jdbc.update("""
-                    update lms_collection_case set bucket = ?, reminder_pending = reminder_pending or
-                      (? and (last_reminder_on is null or last_reminder_on <= ?)) where id = ?""",
-                    strategy.get("bucket"), remind, date.minusDays(7), c.get("id"));
+            collectionJdbcRepository.updateCaseBucket(strategy.get("bucket"), remind, date.minusDays(7), c.get("id"));
             settlePromises((Long) c.get("id"), loanId, date, false);
         }
     }
@@ -151,8 +140,7 @@ public class CollectionService implements EodJob {
                 coverage.put(a.id(), masters.branchSubtree(a.branchId()));
                 open.put(a.id(), new java.util.concurrent.atomic.AtomicLong());
             }
-            jdbc.query("select assigned_agent, count(*) from lms_collection_case where status = 'OPEN' and assigned_agent is not null group by 1",
-                    (org.springframework.jdbc.core.RowCallbackHandler) rs -> {
+            collectionJdbcRepository.countOpenCasesPerAgent((org.springframework.jdbc.core.RowCallbackHandler) rs -> {
                         var c = open.get(rs.getLong(1));
                         if (c != null) {
                             c.set(rs.getLong(2));
@@ -192,19 +180,15 @@ public class CollectionService implements EodJob {
 
     /** PTPs due on or before this EOD date (or the case is closing): KEPT when receipts since the promise cover it. */
     private void settlePromises(Long caseId, Long loanId, LocalDate date, boolean closing) {
-        for (Map<String, Object> p : jdbc.queryForList("""
-                select id, ptp_date, ptp_amount, at as promised_at from lms_collection_activity
-                where case_id = ? and type = 'PTP' and ptp_status = 'OPEN'""", caseId)) {
+        for (Map<String, Object> p : collectionJdbcRepository.findOpenPromises(caseId)) {
             LocalDate ptpDate = ((java.sql.Date) p.get("ptp_date")).toLocalDate();
             // EOD runs at the close of the business day: the promised day is over when date == ptpDate
             if (!closing && ptpDate.isAfter(date)) {
                 continue;
             }
-            BigDecimal paid = jdbc.queryForObject("""
-                    select coalesce(sum(amount), 0) from lms_receipt where loan_account_id = ? and status = 'SUCCESS'
-                    and created_at >= ? and value_date <= ?""", BigDecimal.class, loanId, p.get("promised_at"), ptpDate);
+            BigDecimal paid = collectionJdbcRepository.sumReceiptsSince(loanId, p.get("promised_at"), ptpDate);
             String status = paid.compareTo((BigDecimal) p.get("ptp_amount")) >= 0 || closing ? "KEPT" : "BROKEN";
-            jdbc.update("update lms_collection_activity set ptp_status = ? where id = ?", status, p.get("id"));
+            collectionJdbcRepository.updatePromiseStatus(status, p.get("id"));
             if ("BROKEN".equals(status)) {
                 // Blueprint 16.4 DPD 1-30: tele-caller follow-up for broken promises
                 communication.onEvent(CommunicationApi.Trigger.PTP_BROKEN, loans.communicationFacts(loanId, date),
@@ -221,11 +205,8 @@ public class CollectionService implements EodJob {
         Map<String, Object> c = caseFor(caseId, user, true);
         if (CONTACT_TYPES.contains(type) || "PTP".equals(type)) {
             requireWindow();
-            long today = jdbc.queryForObject("""
-                    select count(*) from lms_collection_activity where case_id = ? and type in ('CALL','VISIT')
-                    and (at at time zone 'Asia/Kolkata')::date = ?""", Long.class, caseId, nowIst().toLocalDate());
-            int cap = jdbc.queryForObject("select max_contacts_per_day from cfg_collection_strategy where bucket = ?",
-                    Integer.class, c.get("bucket"));
+            long today = collectionJdbcRepository.countContactsOnDay(caseId, nowIst().toLocalDate());
+            int cap = collectionJdbcRepository.getMaxContactsPerDay(c.get("bucket"));
             if (CONTACT_TYPES.contains(type) && today >= cap) {
                 throw new BusinessException("COL-102", "Daily contact limit (" + cap + ") reached for this borrower");
             }
@@ -251,7 +232,7 @@ public class CollectionService implements EodJob {
         if (!masters.branchSubtree(a.branchId()).contains(l.branchId())) {
             throw new BusinessException("COL-105", "Agent's branch does not cover this loan");
         }
-        jdbc.update("update lms_collection_case set assigned_agent = ?, assigned_on = current_date where id = ?", agentId, caseId);
+        collectionJdbcRepository.assignCaseToAgent(agentId, caseId);
         audit.record(AUDIT, caseId, "REASSIGNED", Map.of("agent", String.valueOf(c.get("assigned_agent"))),
                 Map.of("agent", agentId));
         return caseView(caseId, user);
@@ -264,8 +245,7 @@ public class CollectionService implements EodJob {
         requireWindow();
         var r = repayment.receive((Long) c.get("loan_account_id"), amount, mode, null, ref, key, UserContext.system());
         activity(caseId, user.userId(), "PAYMENT", "COLLECTED", "Receipt " + r.receiptNo() + " for " + amount, null, null);
-        jdbc.update("update lms_collection_activity set amount = ? where id = (select max(id) from lms_collection_activity where case_id = ?)",
-                amount, caseId);
+        collectionJdbcRepository.updateLatestActivityAmount(amount, caseId);
         return Map.of("receiptNo", r.receiptNo(), "replay", r.replay());
     }
 
@@ -330,13 +310,9 @@ public class CollectionService implements EodJob {
         if (!Set.of("ACTIVE", "OVERDUE", "NPA", "RESTRUCTURED", "WRITTEN_OFF").contains(l.status())) {
             return null;
         }
-        Map<String, Object> strategy = jdbc.queryForMap("""
-                select bucket, channel from cfg_collection_strategy where ? between from_dpd and to_dpd and active""",
-                Math.max(1, l.dpd()));
-        Long id = jdbc.queryForObject("""
-                insert into lms_collection_case (loan_account_id, opened_on, status, bucket, channel, assigned_agent, assigned_on)
-                values (?, ?, 'OPEN', ?, ?, ?, ?) returning id""", Long.class, loanId, businessDate.today(), strategy.get("bucket"),
-                strategy.get("channel"), allocate(l.branchId()), businessDate.today());
+        Map<String, Object> strategy = collectionJdbcRepository.getBucketAndChannelForDpd(Math.max(1, l.dpd()));
+        Long id = collectionJdbcRepository.insertCase(loanId, businessDate.today(), strategy.get("bucket"), strategy.get("channel"), allocate(l.branchId()),
+                businessDate.today());
         audit.record(AUDIT, id, "CASE_OPENED", null, Map.of("loanNo", l.loanNo(), "dpd", l.dpd(), "source", "BOT_PROMISE"));
         return id;
     }
@@ -345,15 +321,13 @@ public class CollectionService implements EodJob {
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> myCases(UserContext user) {
-        return jdbc.queryForList(LIST_SQL + " where c.status = 'OPEN' and c.assigned_agent = ? order by l.dpd desc", user.userId());
+        return collectionJdbcRepository.findOpenCasesByAgent(user.userId());
     }
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> cases(String status, String bucket, Long agentId, UserContext user) {
         var scope = dataScope.accessibleBranchIds(user);
-        return jdbc.queryForList(LIST_SQL + " where c.status = coalesce(?, c.status) and c.bucket = coalesce(?, c.bucket)"
-                + " and (?::bigint is null or c.assigned_agent = ?) order by l.dpd desc limit 500",
-                status, bucket, agentId, agentId).stream()
+        return collectionJdbcRepository.findCases(status, bucket, agentId).stream()
                 .filter(r -> scope.isEmpty() || scope.get().contains(((Number) r.get("branch_id")).longValue())).toList();
     }
 
@@ -375,9 +349,7 @@ public class CollectionService implements EodJob {
         out.put("borrowerMobile", cust.mobile());
         out.put("agentName", c.get("assigned_agent") == null ? null
                 : users.displayNames(Set.of((Long) c.get("assigned_agent"))).get(c.get("assigned_agent")));
-        out.put("activities", jdbc.queryForList("""
-                select id, type, outcome, remarks, ptp_date, ptp_amount, ptp_status, agent_id, at from lms_collection_activity
-                where case_id = ? order by id desc""", caseId));
+        out.put("activities", collectionJdbcRepository.findActivitiesByCaseId(caseId));
         out.put("windowOpen", inWindow());
         return out;
     }
@@ -388,21 +360,15 @@ public class CollectionService implements EodJob {
         var scope = dataScope.accessibleBranchIds(user);
         return users.activeUsersWithRole("COLLECTION_AGENT").stream()
                 .filter(a -> scope.isEmpty() || scope.get().contains(a.branchId()))
-                .map(a -> Map.<String, Object>of("id", a.id(), "name", a.fullName(), "openCases", jdbc.queryForObject(
-                        "select count(*) from lms_collection_case where assigned_agent = ? and status = 'OPEN'", Long.class, a.id())))
+                .map(a -> Map.<String, Object>of("id", a.id(), "name", a.fullName(), "openCases", collectionJdbcRepository.countOpenCasesByAgent(a.id())))
                 .toList();
     }
 
     // ------------------------------------------------------------------ internals
 
-    private static final String LIST_SQL = """
-            select c.id, c.loan_account_id, l.loan_no, l.branch_id, c.status, c.bucket, c.channel, c.assigned_agent,
-                   c.opened_on, l.dpd, l.asset_class,
-                   (select count(*) from lms_collection_activity a where a.case_id = c.id and a.type = 'PTP' and a.ptp_status = 'BROKEN') as broken_ptps
-            from lms_collection_case c join lms_loan_account l on l.id = c.loan_account_id""";
 
     private Map<String, Object> caseFor(Long caseId, UserContext user, boolean agentOnlyOwn) {
-        Map<String, Object> c = jdbc.queryForList("select * from lms_collection_case where id = ?", caseId).stream().findFirst()
+        Map<String, Object> c = collectionJdbcRepository.findCollectionCaseById(caseId).stream().findFirst()
                 .orElseThrow(() -> new NotFoundException("COL-404", "Case not found"));
         Long assigned = c.get("assigned_agent") == null ? null : ((Number) c.get("assigned_agent")).longValue();
         if (agentOnlyOwn && !Objects.equals(assigned, user.userId())) {
@@ -416,16 +382,13 @@ public class CollectionService implements EodJob {
     }
 
     private Map<String, Object> openCase(Long loanId) {
-        return jdbc.queryForList("select * from lms_collection_case where loan_account_id = ? and status = 'OPEN'", loanId)
+        return collectionJdbcRepository.findOpenCaseByLoanAccountId(loanId)
                 .stream().findFirst().orElse(null);
     }
 
     private void activity(Long caseId, Long agent, String type, String outcome, String remarks, LocalDate ptpDate,
             BigDecimal ptpAmount) {
-        jdbc.update("""
-                insert into lms_collection_activity (case_id, agent_id, type, outcome, remarks, ptp_date, ptp_amount, ptp_status, at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?)""", caseId, agent, type, outcome, remarks, ptpDate, ptpAmount,
-                "PTP".equals(type) ? "OPEN" : null,
+        collectionJdbcRepository.insertCollectionActivity(caseId, agent, type, outcome, remarks, ptpDate, ptpAmount, "PTP".equals(type) ? "OPEN" : null,
                 // same clock as the 08:00-19:00 window and the daily cap, so they always agree
                 java.sql.Timestamp.from(clock.instant()));
         audit.record(AUDIT, caseId, "ACTIVITY_" + type, null, Map.of("outcome", String.valueOf(outcome)));

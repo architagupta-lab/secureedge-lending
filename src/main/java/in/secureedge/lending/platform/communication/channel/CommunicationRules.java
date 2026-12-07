@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.communication.channel;
 
+import in.secureedge.lending.platform.communication.repository.MessageJdbcRepository;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -8,7 +9,6 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -23,7 +23,7 @@ public class CommunicationRules {
     public static final LocalTime HARD_FROM = LocalTime.of(8, 0);
     public static final LocalTime HARD_TO = LocalTime.of(19, 0);
 
-    private final JdbcTemplate jdbc;
+    private final MessageJdbcRepository messageJdbcRepository;
     private final Clock clock;
 
     @Value("${secureedge.bank.name:SecureEdge Demo Bank}")
@@ -44,8 +44,8 @@ public class CommunicationRules {
     @Value("${secureedge.communication.voice-opt-out:Say AGENT at any time to speak to a bank officer, or STOP CALLS to stop these calls.}")
     private String optOut;
 
-    public CommunicationRules(JdbcTemplate jdbc, Clock clock) {
-        this.jdbc = jdbc;
+    public CommunicationRules(MessageJdbcRepository messageJdbcRepository, Clock clock) {
+        this.messageJdbcRepository = messageJdbcRepository;
         this.clock = clock;
     }
 
@@ -77,9 +77,7 @@ public class CommunicationRules {
     }
 
     public Preference preference(Long customerId) {
-        return jdbc.query("""
-                select language, whatsapp_opt_in, wa_session_until, voice_bot_opt_out, email_opt_out, ai_consent, push_token_enc
-                from com_preference where customer_id = ?""", rs -> rs.next()
+        return messageJdbcRepository.findPreferenceByCustomerId(rs -> rs.next()
                 ? new Preference(customerId, rs.getString(1), rs.getBoolean(2), ts(rs.getTimestamp(3)), rs.getBoolean(4),
                         rs.getBoolean(5), rs.getBoolean(6), rs.getString(7))
                 : new Preference(customerId, "en", false, null, false, false, false, null), customerId);
@@ -91,7 +89,7 @@ public class CommunicationRules {
 
     /** Ensures a preference row exists (defaults: English, no WhatsApp opt-in, no AI consent). */
     public void ensurePreference(Long customerId) {
-        jdbc.update("insert into com_preference (customer_id) values (?) on conflict do nothing", customerId);
+        messageJdbcRepository.ensurePreference(customerId);
     }
 
     /** @return reason of the active pause, if any (paused_until in the past counts as ended) */
@@ -99,35 +97,25 @@ public class CommunicationRules {
         if (loanId == null) {
             return Optional.empty();
         }
-        return Optional.ofNullable(jdbc.query("""
-                select reason from com_pause where loan_account_id = ? and status = 'ACTIVE'
-                and (paused_until is null or paused_until >= ?) order by id desc limit 1""",
-                rs -> rs.next() ? rs.getString(1) : null, loanId, nowIst().toLocalDate()));
+        return Optional.ofNullable(messageJdbcRepository.findActivePauseReason(loanId, nowIst().toLocalDate()));
     }
 
     /** Per-customer per-channel caps (day = IST calendar day, week = last 7 days); transactional messages excluded. */
     public boolean capReached(Long customerId, String channel) {
-        var cap = jdbc.query("select per_day, per_week from com_frequency_cap where channel = ?",
-                rs -> rs.next() ? new int[] {rs.getInt(1), rs.getInt(2)} : null, channel);
+        var cap = messageJdbcRepository.findFrequencyCapByChannel(channel);
         if (cap == null) {
             return false;
         }
         Instant dayStart = nowIst().toLocalDate().atStartOfDay(IST).toInstant();
         Instant weekStart = nowIst().minusDays(7).toInstant();
-        var counts = jdbc.queryForMap("""
-                select count(*) filter (where sent_at >= ?) as day, count(*) as week from com_message
-                where customer_id = ? and channel = ? and category <> 'TRANSACTIONAL' and sent_at >= ?
-                and status in ('SENT','DELIVERED','READ','REPLIED')""", Timestamp.from(dayStart), customerId, channel,
-                Timestamp.from(weekStart));
+        var counts = messageJdbcRepository.countRecentMessages(Timestamp.from(dayStart), customerId, channel, Timestamp.from(weekStart));
         return ((Number) counts.get("day")).intValue() >= cap[0] || ((Number) counts.get("week")).intValue() >= cap[1];
     }
 
     /** Approved template in the language, else English. */
     public Optional<Template> template(String code, String channel, String language) {
         for (String lang : language == null || "en".equals(language) ? new String[] {"en"} : new String[] {language, "en"}) {
-            var t = jdbc.query("""
-                    select subject, body, provider_template_id, approved from com_template
-                    where code = ? and channel = ? and language = ? and approved""", rs -> rs.next()
+            var t = messageJdbcRepository.findApprovedTemplate(rs -> rs.next()
                     ? new Template(code, channel, lang, rs.getString(1), rs.getString(2), rs.getString(3), rs.getBoolean(4))
                     : null, code, channel, lang);
             if (t != null) {
@@ -139,9 +127,8 @@ public class CommunicationRules {
 
     public Optional<Script> approvedScript(String code, String language) {
         for (String lang : language == null || "en".equals(language) ? new String[] {"en"} : new String[] {language, "en"}) {
-            var s = jdbc.query("""
-                    select id, version, purpose, body from com_script where code = ? and language = ? and status = 'APPROVED'""",
-                    rs -> rs.next() ? new Script(rs.getLong(1), code, rs.getInt(2), lang, rs.getString(3), rs.getString(4)) : null,
+            var s = messageJdbcRepository.findApprovedScript(rs -> rs.next() ? new Script(rs.getLong(1), code, rs.getInt(2), lang, rs.getString(3),
+                    rs.getString(4)) : null,
                     code, lang);
             if (s != null) {
                 return Optional.of(s);

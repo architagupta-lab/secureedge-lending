@@ -3,6 +3,7 @@ FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /src
 COPY pom.xml .
 RUN mvn -B -q dependency:go-offline
+COPY config ./config
 COPY src ./src
 RUN mvn -B -q package -DskipTests \
  && java -Djarmode=tools -jar target/secureedge-lending-*.jar extract --layers --launcher --destination /app

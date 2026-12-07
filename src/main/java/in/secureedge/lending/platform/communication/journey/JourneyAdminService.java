@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.communication.journey;
 
+import in.secureedge.lending.platform.communication.repository.JourneyJdbcRepository;
 import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.common.exception.BusinessException;
 import in.secureedge.lending.platform.common.exception.NotFoundException;
@@ -12,7 +13,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,14 +30,14 @@ public class JourneyAdminService {
     private static final Set<String> CONDITIONS = Set.of("ALWAYS", "AUTO_DEBIT", "NOT_AUTO_DEBIT", "HIGH_RISK");
     private static final Set<String> TRIGGERS = Set.of("DISBURSAL", "DUE_MINUS_N", "BOUNCE", "DPD", "PTP_BROKEN", "CLOSURE");
 
-    private final JdbcTemplate jdbc;
+    private final JourneyJdbcRepository journeyJdbcRepository;
     private final JourneyEngine engine;
     private final NotificationApi notifications;
     private final AuditApi audit;
     private final Clock clock;
 
-    public JourneyAdminService(JdbcTemplate jdbc, JourneyEngine engine, NotificationApi notifications, AuditApi audit, Clock clock) {
-        this.jdbc = jdbc;
+    public JourneyAdminService(JourneyJdbcRepository journeyJdbcRepository, JourneyEngine engine, NotificationApi notifications, AuditApi audit, Clock clock) {
+        this.journeyJdbcRepository = journeyJdbcRepository;
         this.engine = engine;
         this.notifications = notifications;
         this.audit = audit;
@@ -54,15 +54,10 @@ public class JourneyAdminService {
     @Transactional(readOnly = true)
     public Map<String, Object> journeys() {
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("journeys", jdbc.queryForList("select code, name, active from com_journey order by code"));
-        out.put("steps", jdbc.queryForList("""
-                select id, journey_code, step_no, trigger, offset_days, dpd_from, dpd_to, condition, channel, template_code, category,
-                  mandatory, ai_enabled, to_char(hours_from, 'HH24:MI') as hours_from, to_char(hours_to, 'HH24:MI') as hours_to,
-                  frequency_cap, fallback_channel, fallback_template, active, updated_at
-                from com_journey_step order by journey_code, step_no"""));
-        out.put("frequencyCaps", jdbc.queryForList("select channel, per_day, per_week from com_frequency_cap order by channel"));
-        out.put("templates", jdbc.queryForList("""
-                select code, channel, language, subject, body, provider_template_id, approved from com_template order by code, channel, language"""));
+        out.put("journeys", journeyJdbcRepository.findJourneys());
+        out.put("steps", journeyJdbcRepository.findJourneySteps());
+        out.put("frequencyCaps", journeyJdbcRepository.findFrequencyCaps());
+        out.put("templates", journeyJdbcRepository.findTemplates());
         return out;
     }
 
@@ -78,15 +73,9 @@ public class JourneyAdminService {
                 d.hoursFrom() == null ? "09:00" : d.hoursFrom(), d.hoursTo() == null ? "19:00" : d.hoursTo(), nz(d.frequencyCap(), 0),
                 d.fallbackChannel(), d.fallbackTemplate(), d.active() == null || d.active());
         validate(full);
-        Long id = jdbc.queryForObject("""
-                insert into com_journey_step (journey_code, step_no, trigger, offset_days, dpd_from, dpd_to, condition, channel,
-                  template_code, category, mandatory, ai_enabled, hours_from, hours_to, frequency_cap, fallback_channel,
-                  fallback_template, active, updated_by, updated_at)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::time, ?::time, ?, ?, ?, ?, ?, ?) returning id""", Long.class,
-                full.journeyCode(), full.stepNo(), full.trigger(), full.offsetDays(), full.dpdFrom(), full.dpdTo(), full.condition(),
-                full.channel(), full.templateCode(), full.category(), full.mandatory(), full.aiEnabled(), full.hoursFrom(),
-                full.hoursTo(), full.frequencyCap(), full.fallbackChannel(), full.fallbackTemplate(), full.active(), userId,
-                Timestamp.from(clock.instant()));
+        Long id = journeyJdbcRepository.insertJourneyStep(full.journeyCode(), full.stepNo(), full.trigger(), full.offsetDays(), full.dpdFrom(), full.dpdTo(),
+                full.condition(), full.channel(), full.templateCode(), full.category(), full.mandatory(), full.aiEnabled(), full.hoursFrom(), full.hoursTo(),
+                full.frequencyCap(), full.fallbackChannel(), full.fallbackTemplate(), full.active(), userId, Timestamp.from(clock.instant()));
         audit.record(AUDIT, id, "CREATE", null, full);
         engine.invalidate();
         return step(id);
@@ -106,14 +95,9 @@ public class JourneyAdminService {
                 c.fallbackTemplate() != null ? emptyToNull(c.fallbackTemplate()) : (String) cur.get("fallback_template"),
                 c.active() != null ? c.active() : (Boolean) cur.get("active"));
         validate(merged);
-        jdbc.update("""
-                update com_journey_step set offset_days = ?, dpd_from = ?, dpd_to = ?, condition = ?, channel = ?, template_code = ?,
-                  category = ?, mandatory = ?, ai_enabled = ?, hours_from = ?::time, hours_to = ?::time, frequency_cap = ?,
-                  fallback_channel = ?, fallback_template = ?, active = ?, updated_by = ?, updated_at = ? where id = ?""",
-                merged.offsetDays(), merged.dpdFrom(), merged.dpdTo(), merged.condition(), merged.channel(), merged.templateCode(),
-                merged.category(), merged.mandatory(), merged.aiEnabled(), merged.hoursFrom(), merged.hoursTo(),
-                merged.frequencyCap(), merged.fallbackChannel(), merged.fallbackTemplate(), merged.active(), userId,
-                Timestamp.from(clock.instant()), id);
+        journeyJdbcRepository.updateJourneyStep(merged.offsetDays(), merged.dpdFrom(), merged.dpdTo(), merged.condition(), merged.channel(),
+                merged.templateCode(), merged.category(), merged.mandatory(), merged.aiEnabled(), merged.hoursFrom(), merged.hoursTo(), merged.frequencyCap(),
+                merged.fallbackChannel(), merged.fallbackTemplate(), merged.active(), userId, Timestamp.from(clock.instant()), id);
         audit.record(AUDIT, id, "UPDATE", cur, merged);
         engine.invalidate();
         return step(id);
@@ -124,14 +108,14 @@ public class JourneyAdminService {
         if (perDay < 1 || perWeek < perDay) {
             throw new BusinessException("COM-109", "Caps need per_day >= 1 and per_week >= per_day");
         }
-        var old = jdbc.queryForList("select per_day, per_week from com_frequency_cap where channel = ?", channel);
+        var old = journeyJdbcRepository.findFrequencyCapByChannel(channel);
         if (old.isEmpty()) {
             throw new NotFoundException("COM-404", "No frequency cap for channel " + channel);
         }
-        jdbc.update("update com_frequency_cap set per_day = ?, per_week = ? where channel = ?", perDay, perWeek, channel);
+        journeyJdbcRepository.updateFrequencyCap(perDay, perWeek, channel);
         audit.record("COM_FREQUENCY_CAP", 0L, "UPDATE", Map.of("channel", channel, "old", old.get(0)),
                 Map.of("perDay", perDay, "perWeek", perWeek, "by", userId));
-        return jdbc.queryForList("select channel, per_day, per_week from com_frequency_cap order by channel");
+        return journeyJdbcRepository.findFrequencyCaps();
     }
 
     // ------------------------------------------------------------------ guardrail validation
@@ -189,9 +173,7 @@ public class JourneyAdminService {
                 }
             }
             case "WHATSAPP", "EMAIL", "PUSH" -> {
-                List<String> bodies = jdbc.queryForList("""
-                        select body from com_template where code = ? and channel = ? and approved
-                        and (channel <> 'WHATSAPP' or provider_template_id is not null)""", String.class, code, channel);
+                List<String> bodies = journeyJdbcRepository.findApprovedTemplateBody(code, channel);
                 if (bodies.isEmpty()) {
                     throw new BusinessException("COM-103", "No approved " + channel + " template " + code
                             + ("WHATSAPP".equals(channel) ? " (Meta-approved template id required)" : ""));
@@ -202,7 +184,7 @@ public class JourneyAdminService {
                 }
             }
             case "VOICE_BOT" -> {
-                Long n = jdbc.queryForObject("select count(*) from com_script where code = ? and status = 'APPROVED'", Long.class, code);
+                Long n = journeyJdbcRepository.countApprovedScripts(code);
                 if (n == null || n == 0) {
                     throw new BusinessException("COM-103", "No approved call script " + code);
                 }
@@ -214,10 +196,7 @@ public class JourneyAdminService {
     }
 
     private Map<String, Object> step(Long id) {
-        var rows = jdbc.queryForList("""
-                select id, journey_code, step_no, trigger, offset_days, dpd_from, dpd_to, condition, channel, template_code, category,
-                  mandatory, ai_enabled, to_char(hours_from, 'HH24:MI') as hours_from, to_char(hours_to, 'HH24:MI') as hours_to,
-                  frequency_cap, fallback_channel, fallback_template, active from com_journey_step where id = ?""", id);
+        var rows = journeyJdbcRepository.findJourneyStepById(id);
         if (rows.isEmpty()) {
             throw new NotFoundException("COM-404", "Journey step not found");
         }

@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.notification.service;
 
+import in.secureedge.lending.platform.notification.repository.NotificationJdbcRepository;
 import in.secureedge.lending.platform.common.util.Masking;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -28,7 +29,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -47,7 +47,7 @@ class NotificationService implements NotificationApi {
     private final SmsPort sms;
     private final EmailPort email;
     private final NotificationRepository notifications;
-    private final JdbcTemplate jdbc;
+    private final NotificationJdbcRepository notificationJdbcRepository;
     private final PiiCrypto crypto;
     private final ObjectMapper json;
     private final Clock clock;
@@ -65,12 +65,13 @@ class NotificationService implements NotificationApi {
     @Value("${secureedge.alerts.emails:}")
     private String alertEmails;
 
-    NotificationService(SmsPort sms, EmailPort email, NotificationRepository notifications, JdbcTemplate jdbc, PiiCrypto crypto,
+    NotificationService(SmsPort sms, EmailPort email, NotificationRepository notifications, NotificationJdbcRepository notificationJdbcRepository,
+            PiiCrypto crypto,
             ObjectMapper json, Clock clock) {
         this.sms = sms;
         this.email = email;
         this.notifications = notifications;
-        this.jdbc = jdbc;
+        this.notificationJdbcRepository = notificationJdbcRepository;
         this.crypto = crypto;
         this.json = json;
         this.clock = clock;
@@ -134,10 +135,7 @@ class NotificationService implements NotificationApi {
         if (templates.getProperty(templateCode + ".dlt") == null) {
             throw new IllegalStateException("No approved SMS template " + templateCode);
         }
-        jdbc.update("""
-                insert into ntf_sms_queue (mobile_enc, template_code, params, sensitive_keys, reference_id, status, queued_at)
-                values (?, ?, ?::jsonb, ?, ?, 'QUEUED', now()) on conflict (reference_id) do nothing""",
-                crypto.encrypt(mobile), templateCode, write(params), String.join(",", sensitiveKeys), referenceId);
+        notificationJdbcRepository.upsertSmsQueue(crypto.encrypt(mobile), templateCode, write(params), String.join(",", sensitiveKeys), referenceId);
     }
 
     @Override
@@ -147,9 +145,7 @@ class NotificationService implements NotificationApi {
             return 0;
         }
         int sent = 0;
-        for (Map<String, Object> q : jdbc.queryForList("""
-                select id, mobile_enc, template_code, params::text as params, sensitive_keys, reference_id, attempts
-                from ntf_sms_queue where status = 'QUEUED' order by id limit 500 for update skip locked""")) {
+        for (Map<String, Object> q : notificationJdbcRepository.lockQueuedSms()) {
             Long id = ((Number) q.get("id")).longValue();
             try {
                 Map<String, String> params = json.readValue((String) q.get("params"), new TypeReference<Map<String, String>>() { });
@@ -157,12 +153,11 @@ class NotificationService implements NotificationApi {
                 Set<String> sensitive = keys == null || keys.isBlank() ? Set.of() : Set.of(keys.split(","));
                 send(crypto.decrypt((String) q.get("mobile_enc")), (String) q.get("template_code"), params, sensitive,
                         (String) q.get("reference_id"));
-                jdbc.update("update ntf_sms_queue set status = 'SENT', sent_at = now(), attempts = attempts + 1 where id = ?", id);
+                notificationJdbcRepository.markSmsQueueSent(id);
                 sent++;
             } catch (Exception e) {
                 int attempts = ((Number) q.get("attempts")).intValue() + 1;
-                jdbc.update("update ntf_sms_queue set status = ?, attempts = ?, last_error = ? where id = ?",
-                        attempts >= 3 ? "FAILED" : "QUEUED", attempts, e.getClass().getSimpleName(), id);
+                notificationJdbcRepository.updateSmsStatus(attempts >= 3 ? "FAILED" : "QUEUED", attempts, e.getClass().getSimpleName(), id);
                 log.warn("Queued SMS {} failed (attempt {}): {}", q.get("reference_id"), attempts, e.getMessage());
             }
         }

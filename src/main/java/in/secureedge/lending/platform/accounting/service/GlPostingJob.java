@@ -1,11 +1,11 @@
 package in.secureedge.lending.platform.accounting.service;
 
+import in.secureedge.lending.platform.accounting.repository.AccountingJdbcRepository;
 import in.secureedge.lending.platform.batch.api.EodJob;
 import in.secureedge.lending.platform.integration.api.CbsPort;
 import java.time.LocalDate;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class GlPostingJob implements EodJob {
 
-    private final JdbcTemplate jdbc;
+    private final AccountingJdbcRepository accountingJdbcRepository;
     private final CbsPort cbs;
 
     @Override
@@ -32,21 +32,15 @@ class GlPostingJob implements EodJob {
 
     @Override
     public List<Long> items(LocalDate businessDate) {
-        Long n = jdbc.queryForObject("select count(*) from acc_gl_entry where not posted_to_cbs and value_date <= ?",
-                Long.class, businessDate);
+        Long n = accountingJdbcRepository.countUnpostedGlEntries(businessDate);
         return n == null || n == 0 ? List.of() : List.of(0L); // one batch per business date
     }
 
     @Override
     public void process(Long ignored, LocalDate businessDate) {
-        List<CbsPort.GlLine> lines = jdbc.query("""
-                select gl_code, branch_id, dr_cr, sum(amount) from acc_gl_entry
-                where not posted_to_cbs and value_date <= ? group by gl_code, branch_id, dr_cr order by 1, 2, 3""",
-                (rs, i) -> new CbsPort.GlLine(rs.getString(1), rs.getLong(2), rs.getString(3), rs.getBigDecimal(4)),
-                businessDate);
+        List<CbsPort.GlLine> lines = accountingJdbcRepository.findUnpostedGlTotals(businessDate);
         String batch = "GL-" + businessDate;
         String ref = cbs.postJournal(batch, businessDate, lines);
-        jdbc.update("update acc_gl_entry set posted_to_cbs = true, cbs_ref = ? where not posted_to_cbs and value_date <= ?",
-                ref, businessDate);
+        accountingJdbcRepository.markGlEntriesPosted(ref, businessDate);
     }
 }

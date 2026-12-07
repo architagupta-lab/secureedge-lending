@@ -131,30 +131,33 @@ class LoanLifecycleIntegrationTest extends PostgresIntegrationTest {
 
         // partial receipt: overdue interest first, then principal
         BigDecimal int1 = expected.rows().get(0).interest().amount();
-        JsonNode r1 = j.body(mvc.perform(post(base + "/receipts").header("Authorization", ops).header("Idempotency-Key", "R-" + appId + "-1")
-                .contentType(JSON).content("{\"amount\":5000,\"mode\":\"UPI\",\"externalRef\":\"UPI-" + appId + "-A\"}"))
-                .andExpect(status().isCreated()));
         // the day after the due date a late-payment charge (PL: flat 300) was levied -> appropriated first
         BigDecimal penal = new BigDecimal("300");
+        // charge + interest + 1000 of principal; sized from the schedule because the first interest depends on the
+        // disbursal date (a fixed 5000 did not cover the interest of a long broken first period, e.g. disbursal on the 7th)
+        BigDecimal part = penal.add(int1).add(new BigDecimal("1000"));
+        JsonNode r1 = j.body(mvc.perform(post(base + "/receipts").header("Authorization", ops).header("Idempotency-Key", "R-" + appId + "-1")
+                .contentType(JSON).content("{\"amount\":" + part + ",\"mode\":\"UPI\",\"externalRef\":\"UPI-" + appId + "-A\"}"))
+                .andExpect(status().isCreated()));
         assertThat(r1.at("/data/allocations/0/component").asText()).isEqualTo("CHARGE");
         assertThat(r1.at("/data/allocations/0/amount").decimalValue()).isEqualByComparingTo(penal);
         assertThat(r1.at("/data/allocations/1/component").asText()).isEqualTo("INTEREST");
         assertThat(r1.at("/data/allocations/1/amount").decimalValue()).isEqualByComparingTo(int1);
         assertThat(r1.at("/data/allocations/2/amount").decimalValue())
-                .isEqualByComparingTo(new BigDecimal("5000").subtract(penal).subtract(int1));
+                .isEqualByComparingTo(part.subtract(penal).subtract(int1));
         mvc.perform(post(base + "/receipts").header("Authorization", ops).header("Idempotency-Key", "R-" + appId + "-dup")
-                .contentType(JSON).content("{\"amount\":5000,\"mode\":\"UPI\",\"externalRef\":\"UPI-" + appId + "-A\"}"))
+                .contentType(JSON).content("{\"amount\":" + part + ",\"mode\":\"UPI\",\"externalRef\":\"UPI-" + appId + "-A\"}"))
                 .andExpect(jsonPath("$.code").value("RCP-103"));
         mvc.perform(post(base + "/receipts").header("Authorization", ops).header("Idempotency-Key", "R-" + appId + "-1")
-                .contentType(JSON).content("{\"amount\":5000,\"mode\":\"UPI\",\"externalRef\":\"UPI-" + appId + "-A\"}"))
+                .contentType(JSON).content("{\"amount\":" + part + ",\"mode\":\"UPI\",\"externalRef\":\"UPI-" + appId + "-A\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.replay").value(true));
 
         assertThat(eod.run("test").status()).isEqualTo("COMPLETED");
         loan = j.body(mvc.perform(get(base).header("Authorization", ops)));
         assertThat(loan.at("/data/loan/dpd").asInt()).as("still overdue above tolerance").isEqualTo(2);
 
-        // pay the rest (EMI + penal - 5000) + 100 extra -> instalment cleared, 100 parked as excess
-        BigDecimal rest = expected.rows().get(0).emi().amount().add(penal).subtract(new BigDecimal("5000"));
+        // pay the rest (EMI + penal - first part) + 100 extra -> instalment cleared, 100 parked as excess
+        BigDecimal rest = expected.rows().get(0).emi().amount().add(penal).subtract(part);
         JsonNode r2 = j.body(mvc.perform(post(base + "/receipts").header("Authorization", ops).header("Idempotency-Key", "R-" + appId + "-2")
                 .contentType(JSON).content("{\"amount\":" + rest.add(new BigDecimal("100")) + ",\"mode\":\"CASH\"}"))
                 .andExpect(status().isCreated()));

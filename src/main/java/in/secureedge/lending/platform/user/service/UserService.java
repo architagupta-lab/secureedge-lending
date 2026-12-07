@@ -1,5 +1,6 @@
 package in.secureedge.lending.platform.user.service;
 
+import in.secureedge.lending.platform.user.repository.UserJdbcRepository;
 import in.secureedge.lending.platform.user.config.PasswordPolicyProperties;
 
 import in.secureedge.lending.platform.audit.api.AuditApi;
@@ -46,7 +47,7 @@ public class UserService implements UserApi {
     private final PasswordPolicyProperties policy;
     private final MastersApi masters;
     private final AuditApi audit;
-    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final UserJdbcRepository userJdbcRepository;
 
     @Override
     @Transactional
@@ -104,9 +105,7 @@ public class UserService implements UserApi {
     @Override
     @Transactional(readOnly = true)
     public java.util.List<AuthenticatedUser> activeUsersWithRole(String roleCode) {
-        java.util.List<Long> ids = jdbc.queryForList("""
-                select u.id from sec_user u join sec_user_role ur on ur.user_id = u.id join sec_role r on r.id = ur.role_id
-                where r.code = ? and u.status = 'ACTIVE' order by u.id""", Long.class, roleCode);
+        java.util.List<Long> ids = userJdbcRepository.findActiveUserIdsByRole(roleCode);
         return ids.stream().map(this::findActiveById).flatMap(java.util.Optional::stream).toList();
     }
 
@@ -210,12 +209,12 @@ public class UserService implements UserApi {
     }
 
     private static UserView toView(User u) {
-        return new UserView(u.getId(), u.getUsername(), u.getFullName(), u.getEmail(), u.getBranchId(),
+        return new UserView(u.getId(), u.getUsername(), u.getFullName(), u.getMobile(), u.getEmail(), u.getBranchId(),
                 u.getStatus().name(), u.isLocked(Instant.now()), u.roleCodes().stream().sorted().toList(),
                 u.getLastLoginAt());
     }
 
-    public record UserView(Long id, String username, String fullName, String email, Long branchId, String status,
+    public record UserView(Long id, String username, String fullName, String mobile, String email, Long branchId, String status,
             boolean locked, List<String> roles, Instant lastLoginAt) {
     }
 
