@@ -109,7 +109,8 @@ public class ProductService implements ProductApi {
     static ProductDto toDto(LoanProduct p) {
         return new ProductDto(p.getId(), p.getCode(), p.getName(), p.getCategory().name(), p.isSecured(),
                 p.getMinAmount(), p.getMaxAmount(), p.getMinTenureMonths(), p.getMaxTenureMonths(),
-                p.getInterestType().name(), p.getInterestMethod().name(), p.getCardRate(), p.getEmiRounding(),
+                p.getInterestType().name(), p.getInterestMethod().name(), p.getBenchmark(), p.getSpread(),
+                p.getCardRate(), p.getEmiRounding(),
                 p.getEffectiveFrom(), p.getEffectiveTo(), p.isActive(), p.getMaxFoir(), p.getMaxLtv());
     }
 }
