@@ -15,3 +15,6 @@ backup-*.zip
 
 # project readme kept local only (not pushed to GitHub)
 README.md
+
+# local secrets (Verify Edge keys etc.) - never commit
+config/application-local.yml
