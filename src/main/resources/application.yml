@@ -7,8 +7,8 @@ spring:
     default: local
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/lending}
-    username: ${DB_USERNAME:lending}
-    password: ${DB_PASSWORD:}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:root}
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:20}
       connection-timeout: 10000
@@ -23,7 +23,7 @@ spring:
         order_inserts: true
         order_updates: true
   flyway:
-    locations: classpath:db/migration/platform,classpath:db/migration/los,classpath:db/migration/lms,classpath:db/callback
+    locations: classpath:db/migration/platform,classpath:db/migration/los,classpath:db/migration/lms,classpath:db/callback,classpath:db/seed
     baseline-on-migrate: false
     # UAT/prod: migrations run as the schema owner while the app connects as a DML-only user.
     # Set SPRING_FLYWAY_USER / SPRING_FLYWAY_PASSWORD there (see deploy/docker-compose.prod.yml).
@@ -66,22 +66,22 @@ management:
 
 springdoc:
   swagger-ui:
-    enabled: false
+    enabled: true
   api-docs:
-    enabled: false
+    enabled: true
 
 secureedge:
   crypto:
-    pii-key: ${PII_ENCRYPTION_KEY:}
-    hash-key: ${PII_HASH_KEY:}
+    pii-key: ${PII_ENCRYPTION_KEY:ZGV2LW9ubHktcGlpLWtleS0zMi1ieXRlcy1sb25nISE=}
+    hash-key: ${PII_HASH_KEY:ZGV2LW9ubHktaGFzaC1rZXktMzItYnl0ZXMtbG9uZyE=}
   security:
     jwt:
-      secret: ${JWT_SECRET:}
+      secret: ${JWT_SECRET:ZGV2LW9ubHktand0LXNlY3JldC1rZXktMzItYnl0ZXMhIQ==}
       issuer: ${JWT_ISSUER:secureedge-lending}
       access-token-ttl: 15m
       refresh-token-ttl: 8h
     cors:
-      allowed-origins: ${CORS_ALLOWED_ORIGINS:}
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
     password:
       min-length: 8
       max-age-days: 90
@@ -180,6 +180,6 @@ secureedge:
 logging:
   level:
     root: INFO
-    in.secureedge: INFO
+    in.secureedge: DEBUG
   pattern:
     level: "%5p [traceId=%X{traceId:-}]"

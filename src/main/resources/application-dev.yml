@@ -1,9 +1,0 @@
-# Shared dev server: synthetic data + seed users, Swagger on. Keys come from env.
-spring:
-  flyway:
-    locations: classpath:db/migration/platform,classpath:db/migration/los,classpath:db/migration/lms,classpath:db/callback,classpath:db/seed
-springdoc:
-  swagger-ui:
-    enabled: true
-  api-docs:
-    enabled: true
