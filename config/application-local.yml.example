@@ -1,0 +1,13 @@
+# Template for config/application-local.yml (developer laptop only).
+# 1. Copy this file to config/application-local.yml (that file is in .gitignore and never committed).
+# 2. Fill client-id and api-key from the Verify Edge dashboard -> Account -> API Keys
+#    (get them from the team lead through a password manager, never through Git, WhatsApp or email).
+# 3. Restart the app. Without this file the app uses the free mock (mode: mock).
+# Note: Verify Edge allows ONE whitelisted IP per account, so real calls work only from that network.
+secureedge:
+  integration:
+    verify-edge:
+      mode: http
+      base-url: https://verify.secureedge.in/api/v1/platform
+      client-id: <client-id from the dashboard>
+      api-key: <x-api-key from the dashboard>
