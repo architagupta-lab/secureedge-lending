@@ -93,7 +93,9 @@ secureedge:
     verify-edge:
       # mock = deterministic stand-in (see MockVerifyEdgeAdapter); http = real Verify Edge
       mode: ${VERIFY_EDGE_MODE:mock}
+      # https://verify.secureedge.in/api/v1/platform; client-id + x-api-key from the Verify Edge dashboard (never commit them)
       base-url: ${VERIFY_EDGE_BASE_URL:}
+      client-id: ${VERIFY_EDGE_CLIENT_ID:}
       api-key: ${VERIFY_EDGE_API_KEY:}
       connect-timeout: 5s
       read-timeout: 30s
