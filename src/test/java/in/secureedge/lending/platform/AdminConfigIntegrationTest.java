@@ -87,6 +87,15 @@ class AdminConfigIntegrationTest extends PostgresIntegrationTest {
         expect(put("/api/v1/admin/branches/" + roId), branch(ro, "RO", ro, null), "MST-106");
         send(put("/api/v1/admin/branches/" + roId), branch(ro, "RO", "HO001", null).replace("Test region", "Renamed region"))
                 .andExpect(status().isOk());
+        // the list returns "active"; an edit that leaves "active" out keeps the current value instead of deactivating
+        String renamed = branch(ro, "RO", "HO001", null).replace("Test region", "Renamed region");
+        String noActive = renamed.replace(",\"active\":true", "");
+        assertThat(j.body(mvc.perform(get("/api/v1/admin/branches").header("Authorization", admin))).at("/data").toString())
+                .contains("\"code\":\"" + ro + "\"").contains("\"active\":true");
+        assertThat(j.body(send(put("/api/v1/admin/branches/" + roId), noActive).andExpect(status().isOk())).at("/data/active").asBoolean()).isTrue();
+        send(put("/api/v1/admin/branches/" + roId), renamed.replace("\"active\":true", "\"active\":false")).andExpect(status().isOk());
+        assertThat(j.body(send(put("/api/v1/admin/branches/" + roId), noActive).andExpect(status().isOk())).at("/data/active").asBoolean()).isFalse();
+        send(put("/api/v1/admin/branches/" + roId), renamed).andExpect(status().isOk());
         send(post("/api/v1/admin/branches"), branch("BR-V" + sfx, "BRANCH", ro, "bad-ifsc")).andExpect(status().isBadRequest());
 
         String maker = j.login("maker");

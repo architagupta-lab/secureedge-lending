@@ -35,7 +35,7 @@ class BranchAdminController {
             @Pattern(regexp = "^[A-Z]{4}0[A-Z0-9]{6}$", message = "Invalid IFSC") String ifsc,
             @NotBlank @Pattern(regexp = "HO|RO|BRANCH") String type,
             String parentCode,
-            boolean active) {
+            Boolean active) {
 
         BranchCommand toCommand() {
             return new BranchCommand(code, name, ifsc, type, parentCode, active);
