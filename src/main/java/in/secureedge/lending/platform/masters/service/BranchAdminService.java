@@ -80,6 +80,6 @@ public class BranchAdminService {
     }
 
     private static BranchDto toDto(Branch b) {
-        return new BranchDto(b.getId(), b.getCode(), b.getName(), b.getIfsc(), b.getType(), b.getParentId());
+        return new BranchDto(b.getId(), b.getCode(), b.getName(), b.getIfsc(), b.getType(), b.getParentId(), b.isActive());
     }
 }
