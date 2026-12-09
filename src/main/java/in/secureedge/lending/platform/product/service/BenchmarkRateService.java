@@ -1,7 +1,6 @@
 package in.secureedge.lending.platform.product.service;
 
 import in.secureedge.lending.platform.audit.api.AuditApi;
-import in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException;
 import in.secureedge.lending.platform.common.exception.BusinessException;
 import in.secureedge.lending.platform.common.exception.NotFoundException;
 import in.secureedge.lending.platform.common.security.UserContext;
@@ -10,7 +9,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +24,7 @@ public class BenchmarkRateService {
 
     private static final String AUDIT = "CFG_BENCHMARK_RATE";
 
+    private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
     private final ProductJdbcRepository repository;
     private final AuditApi audit;
 
@@ -52,9 +51,8 @@ public class BenchmarkRateService {
     public Map<String, Object> decide(Long id, String action, UserContext user) {
         Map<String, Object> r = repository.lockPendingBenchmarkRate(id)
                 .orElseThrow(() -> new NotFoundException("BMR-404", "No pending benchmark rate " + id));
-        if (Objects.equals(((Number) r.get("created_by")).longValue(), user.userId())) {
-            throw new AccessDeniedBusinessException("BMR-103", "Maker-checker: the maker cannot approve the rate");
-        }
+        makerChecker.requireDifferentUser(((Number) r.get("created_by")).longValue(), user.userId(), "BMR-103",
+                "Maker-checker: the maker cannot approve the rate");
         String status = "APPROVE".equals(action) ? "APPROVED" : "REJECTED";
         repository.decideBenchmarkRate(id, status, user.userId());
         audit.record(AUDIT, id, status, null, Map.of("benchmark", r.get("benchmark"), "rate", r.get("rate")));

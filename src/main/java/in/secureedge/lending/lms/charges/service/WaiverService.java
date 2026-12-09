@@ -7,7 +7,6 @@ import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi;
 import in.secureedge.lending.lms.loanaccount.api.LoanAccountApi.LoanView;
 import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.batch.api.BusinessDateService;
-import in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException;
 import in.secureedge.lending.platform.common.exception.BusinessException;
 import in.secureedge.lending.platform.common.exception.NotFoundException;
 import in.secureedge.lending.platform.common.security.UserContext;
@@ -17,7 +16,6 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -36,6 +34,7 @@ public class WaiverService {
     private static final String AUDIT = "LMS_WAIVER";
     private static final Set<String> SERVICED = Set.of("ACTIVE", "OVERDUE", "NPA", "RESTRUCTURED");
 
+    private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
     private final ChargeRepository charges;
     private final WaiverJdbcRepository waivers;
     private final LoanAccountApi loans;
@@ -89,9 +88,8 @@ public class WaiverService {
         visible(loanId, user);
         Map<String, Object> w = waivers.lockPending(waiverId, loanId)
                 .orElseThrow(() -> new NotFoundException("WVR-404", "No pending waiver request " + waiverId + " on this loan"));
-        if (Objects.equals(((Number) w.get("requested_by")).longValue(), user.userId())) {
-            throw new AccessDeniedBusinessException("WVR-105", "Maker-checker: the requester cannot decide the waiver");
-        }
+        makerChecker.requireDifferentUser(((Number) w.get("requested_by")).longValue(), user.userId(), "WVR-105",
+                "Maker-checker: the requester cannot decide the waiver");
         if ("REJECT".equals(action)) {
             waivers.decide(waiverId, "REJECTED", user.userId(), remarks, null);
             audit.record(AUDIT, waiverId, "REJECTED", null, Map.of("loanId", loanId, "remarks", String.valueOf(remarks)));

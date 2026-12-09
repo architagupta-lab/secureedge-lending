@@ -10,7 +10,6 @@ import in.secureedge.lending.los.sanction.api.SanctionApi.SanctionTerms;
 import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.batch.api.BusinessDateService;
 import in.secureedge.lending.platform.common.security.UserContext;
-import in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException;
 import in.secureedge.lending.platform.common.exception.BusinessException;
 import in.secureedge.lending.platform.workflow.api.TaskApi;
 import java.util.ArrayList;
@@ -29,6 +28,7 @@ public class PreDisbursalService {
 
     private static final String STAGE = "PRE_DISBURSAL_CHECK";
 
+    private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
     private final ApplicationApi applications;
     private final SanctionApi sanctions;
     private final DocumentationApi documentation;
@@ -70,9 +70,8 @@ public class PreDisbursalService {
     public void markReady(Long appId, UserContext user) {
         ApplicationSummaryDto app = applications.getVisible(appId, user);
         require(STAGE.equals(app.status()), "PDC-100", "Application is not in the pre-disbursal stage");
-        if (Objects.equals(app.createdBy(), user.userId())) {
-            throw new AccessDeniedBusinessException("PDC-102", "Maker-checker: the maker cannot release the case");
-        }
+        makerChecker.requireDifferentUser(app.createdBy(), user.userId(), "PDC-102",
+                "Maker-checker: the maker cannot release the case");
         List<String> failing = checks(app).stream().filter(c -> !c.passed()).map(Check::label).toList();
         require(failing.isEmpty(), "PDC-101", "Not ready: " + String.join(", ", failing));
         SanctionTerms t = sanctions.currentSanction(appId).orElseThrow();

@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import in.secureedge.lending.platform.audit.api.AuditApi;
-import in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException;
 import in.secureedge.lending.platform.common.exception.BusinessException;
 import in.secureedge.lending.platform.common.exception.NotFoundException;
 import in.secureedge.lending.platform.common.security.UserContext;
@@ -43,6 +42,7 @@ public class ConfigChangeService implements ConfigChangeApi {
     private static final int MIN_TEXT = 5;
     private static final int MAX_TEXT = 300;
 
+    private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
     private final ConfigChangeJdbcRepository requests;
     private final ObjectProvider<ConfigChangeHandler> handlers;
     private final AuditApi audit;
@@ -70,9 +70,8 @@ public class ConfigChangeService implements ConfigChangeApi {
     @Transactional
     public ConfigChangeDto approve(Long id, String remarks, UserContext checker) {
         Row row = requirePending(id);
-        if (Objects.equals(row.requestedBy(), checker.userId())) {
-            throw new AccessDeniedBusinessException("CFG-103", "Maker-checker: the requester cannot approve their own change");
-        }
+        makerChecker.requireDifferentUser(row.requestedBy(), checker.userId(), "CFG-103",
+                "Maker-checker: the requester cannot approve their own change");
         ConfigChangeAction action = ConfigChangeAction.valueOf(row.action());
         JsonNode payload = parse(row.payload());
         ConfigChangeHandler handler = handler(row.configType());

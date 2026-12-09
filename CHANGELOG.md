@@ -2,6 +2,17 @@
 
 ## Unreleased
 ### Added
+- Task 37 - role task queue and one central maker-checker check:
+  - `GET /api/v1/tasks/queue?role=&assigned=ALL|UNASSIGNED|MINE`: open tasks of a role (own roles; a supervisor with
+    `TASK:VIEW_ALL` can see any role), inside the data scope and approver level. `POST /tasks/{id}/claim` is atomic (one
+    person wins, the other gets TSK-103), `/release` by the assignee or a supervisor, `/reassign` (`TASK:REASSIGN`) to an
+    active user who holds the role, the level and the branch. `/tasks/my` no longer shows tasks claimed by someone else.
+    Claim, release and reassign are audited (`WF_TASK`). Migration `V202612181900` (wf_task.claimed_at, permissions 151-152).
+  - `MakerCheckerApi.requireDifferentUser` is now the only place the "maker cannot approve" rule is written. The ten
+    modules that each compared user ids themselves (config change, receipt reversal, waiver, manual charge, due-date
+    change, NPA action, benchmark rate, pre-disbursal release, AI switch, conversation scripts) call it, with the same
+    error codes and statuses as before. Every refused self-approval is also written to the audit log
+    (`MAKER_CHECKER` / `SELF_APPROVAL_REFUSED`), which survives the rollback of the refused request.
 - Task 36 - DP note, schedule of charges, bank legal text, Hindi KFS and Hindi SMS:
   - At sanction the document set now also has a demand promissory note (`dp_note`) and the product's schedule of charges
     (`schedule_of_charges`, from the task 32 charge master). eSign sends one pack (agreement + DP note + schedule,

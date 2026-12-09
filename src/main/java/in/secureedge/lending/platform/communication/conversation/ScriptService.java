@@ -9,7 +9,6 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -30,11 +29,14 @@ public class ScriptService {
     private static final Set<String> ALLOWED = Set.of("disclosure", "optOut", "grievance", "bank", "name", "loanNo", "amount",
             "dueDate", "emi", "payLink", "how");
 
+    private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
     private final ConversationJdbcRepository conversationJdbcRepository;
     private final AuditApi audit;
     private final Clock clock;
 
-    public ScriptService(ConversationJdbcRepository conversationJdbcRepository, AuditApi audit, Clock clock) {
+    public ScriptService(ConversationJdbcRepository conversationJdbcRepository, AuditApi audit, Clock clock,
+            in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker) {
+        this.makerChecker = makerChecker;
         this.conversationJdbcRepository = conversationJdbcRepository;
         this.audit = audit;
         this.clock = clock;
@@ -68,9 +70,8 @@ public class ScriptService {
         if (!"PENDING".equals(s.get("status"))) {
             throw new BusinessException("COM-106", "Only a PENDING script can be approved");
         }
-        if (Objects.equals(((Number) s.get("maker_id")).longValue(), checkerId)) {
-            throw new BusinessException("COM-107", "Maker-checker: the author cannot approve their own script");
-        }
+        makerChecker.requireDifferentUser(((Number) s.get("maker_id")).longValue(), checkerId, "COM-107",
+                "Maker-checker: the author cannot approve their own script", org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY);
         List<String> problems = check((String) s.get("purpose"), (String) s.get("body"));
         if (!problems.isEmpty()) {
             throw new BusinessException("COM-105", "Script rejected: " + String.join("; ", problems));

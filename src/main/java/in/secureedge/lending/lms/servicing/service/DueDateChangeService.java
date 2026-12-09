@@ -6,7 +6,6 @@ import in.secureedge.lending.lms.servicing.repository.ServicingRequestJdbcReposi
 import in.secureedge.lending.lms.servicing.repository.ServicingRequestJdbcRepository.DueDatePlan;
 import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.batch.api.BusinessDateService;
-import in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException;
 import in.secureedge.lending.platform.common.exception.BusinessException;
 import in.secureedge.lending.platform.common.exception.NotFoundException;
 import in.secureedge.lending.platform.common.security.UserContext;
@@ -17,7 +16,6 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -38,6 +36,7 @@ public class DueDateChangeService {
     private static final String AUDIT = "LMS_SERVICING";
     private static final Set<String> ALLOWED = Set.of("ACTIVE", "RESTRUCTURED");
 
+    private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
     private final LoanAccountApi loans;
     private final in.secureedge.lending.lms.charges.api.ChargeApi charges;
     private final BusinessDateService businessDate;
@@ -65,9 +64,8 @@ public class DueDateChangeService {
         LoanView l = visible(loanId, user);
         Map<String, Object> r = repository.lockPendingDueDateChange(requestId, loanId)
                 .orElseThrow(() -> new NotFoundException("SRV-404", "No pending due-date change " + requestId + " on this loan"));
-        if (Objects.equals(((Number) r.get("requested_by")).longValue(), user.userId())) {
-            throw new AccessDeniedBusinessException("SRV-114", "Maker-checker: the requester cannot decide the due-date change");
-        }
+        makerChecker.requireDifferentUser(((Number) r.get("requested_by")).longValue(), user.userId(), "SRV-114",
+                "Maker-checker: the requester cannot decide the due-date change");
         if ("REJECT".equals(action)) {
             repository.rejectDueDateChange(requestId, user.userId(), remarks);
             audit.record(AUDIT, loanId, "DUE_DATE_CHANGE_REJECTED", null, Map.of("requestId", requestId));

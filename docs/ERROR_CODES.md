@@ -257,6 +257,14 @@ to quote to support.
 | DOCN-113 | 422 | Documents do not match the sanction (AI sanction consistency check in AUTO) - regenerate before eSign |
 | CFG-101 | 422 | Unknown config change type |
 | CFG-102 | 409 | A change for this item is already pending |
+| TSK-100 | 422 | Task queue: role missing, or assigned filter not ALL / UNASSIGNED / MINE |
+| TSK-101 | 403 | You do not hold that role and have no TASK:VIEW_ALL |
+| TSK-102 | 422 | Task is already closed |
+| TSK-103 | 409 | Task was just claimed by someone else |
+| TSK-104 | 409 | Task changed or closed while releasing / reassigning |
+| TSK-105 | 403 | Only the assignee or a supervisor can release the task |
+| TSK-106 | 422 | Reassign target unknown, inactive, without the role, level or branch of the task |
+| TSK-404 | 404 | Task not found, or not in your queue |
 | CFG-103 | 403 | Maker-checker: the requester cannot approve their own change |
 | CFG-104 | 409 | Change request is not pending |
 | CFG-105 | 422 | Reason must be 5 to 300 characters |

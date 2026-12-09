@@ -45,6 +45,7 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
     private final AuditApi audit;
     private final ReceiptJdbcRepository receiptJdbcRepository;
     private final in.secureedge.lending.lms.recompute.api.RecomputeApi recompute;
+    private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
 
     /** Backdated receipts / reversals recompute DPD, accrual, penal charges and classification (task 35). */
     @org.springframework.beans.factory.annotation.Value("${secureedge.lms.recompute.auto:true}")
@@ -175,10 +176,7 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
         if (maker == null) {
             throw new BusinessException("RCP-106", "No pending reversal request for this receipt");
         }
-        if (maker.equals(user.userId())) {
-            throw new in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException("RCP-107",
-                    "Maker-checker: the requester cannot approve the reversal");
-        }
+        makerChecker.requireDifferentUser(maker, user.userId(), "RCP-107", "Maker-checker: the requester cannot approve the reversal");
         reverse(loanId, r, user.userId());
     }
 

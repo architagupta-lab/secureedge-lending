@@ -9,7 +9,6 @@ import in.secureedge.lending.platform.accounting.api.AccountingApi.Line;
 import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.batch.api.BusinessDateService;
 import in.secureedge.lending.platform.common.security.UserContext;
-import in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException;
 import in.secureedge.lending.platform.common.exception.BusinessException;
 import in.secureedge.lending.platform.common.exception.NotFoundException;
 import in.secureedge.lending.platform.common.finance.AssetClassifier;
@@ -18,7 +17,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +28,7 @@ public class NpaActionService {
 
     private static final String AUDIT = "LMS_NPA";
 
+    private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
     private final LoanAccountApi loans;
     private final ChargeApi charges;
     private final AccountingApi accounting;
@@ -59,9 +58,8 @@ public class NpaActionService {
         Map<String,
                 Object> r = npaActionJdbcRepository.findPendingNpaAction(requestId,
                         loanId).stream().findFirst().orElseThrow(() -> new NotFoundException("NPA-404", "No pending request"));
-        if (Objects.equals(((Number) r.get("requested_by")).longValue(), user.userId())) {
-            throw new AccessDeniedBusinessException("NPA-103", "Maker-checker: the requester cannot approve");
-        }
+        makerChecker.requireDifferentUser(((Number) r.get("requested_by")).longValue(), user.userId(), "NPA-103",
+                "Maker-checker: the requester cannot approve");
         LocalDate today = businessDate.today();
         String action = (String) r.get("action");
         Map<String, Object> result;

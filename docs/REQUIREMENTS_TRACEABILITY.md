@@ -44,6 +44,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 3.3 | Role→permission in DB, never hardcoded | Done | `sec_role_permission`; new perms via new migrations |
 | 3.4 | `@PreAuthorize(hasAuthority(...))` on controllers | Done | every controller |
 | 3.5 | Branch scope checked in service (DataScopeService) | Done | `platform/security/api/DataScopeService` |
+| 3.7 | Role task queue, claim / release / reassign; one central maker-checker rule | Done (task 37) | `TaskQueueService`, `/api/v1/tasks/queue`, `MakerCheckerApi` |
 | 3.6 | Amount limits via DelegationService | Done (0.5) | `DelegationApi.assertCanApprove` (amount + deviation level) |
 | 3.7 | Maker-checker: creator cannot approve | Partial | enforced in KYC override, document review, deviation decision, sanction (SAN-107 tested); checks live in each use-case, not one central workflow component |
 | 3.8 | Every action audited | Done | `AuditApi` in every use-case |

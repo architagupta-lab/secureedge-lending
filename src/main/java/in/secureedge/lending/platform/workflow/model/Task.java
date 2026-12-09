@@ -59,6 +59,9 @@ public class Task extends AuditableEntity {
 
     private String remarks;
 
+    @Column(name = "claimed_at")
+    private Instant claimedAt;
+
     protected Task() {
     }
 

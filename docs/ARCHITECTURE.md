@@ -249,6 +249,9 @@ Month-end ProvisioningJob: exposure (principal outstanding) split secured (≤ c
    Catch-up as of the previous month-end when that month-end had no EOD (holiday, upgrade, late start) -
    decision depends only on EOD history, so it is stable within a run and on restart.
 GET /lms/portfolio/asset-quality: loans, principal, provision by class; gross NPA %.
+Task queue (task 37): TaskQueueService on wf_task - queue by role (data scope + approver level), atomic claim / release /
+reassign through conditional updates, audited as WF_TASK; /tasks/my hides tasks claimed by others. Maker-checker: MakerCheckerApi
+is the single enforcement point (same user as maker and checker is refused and audited in its own transaction).
 Backdated recompute (task 35): ReceiptService calls RecomputeApi after a receipt with a past value date or an approved
 reversal. BackdatedRecomputeService (lms/recompute) runs in the same transaction: LoanAccountApi.rebuildHistory (pure
 HistoryRebuilder over value-dated ledger facts: DPD history, accrual rows, current DPD), ChargeApi.reassessPenal, then
