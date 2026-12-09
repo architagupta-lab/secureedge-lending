@@ -2,6 +2,23 @@
 
 ## Unreleased
 ### Added
+- Task 36 - DP note, schedule of charges, bank legal text, Hindi KFS and Hindi SMS:
+  - At sanction the document set now also has a demand promissory note (`dp_note`) and the product's schedule of charges
+    (`schedule_of_charges`, from the task 32 charge master). eSign sends one pack (agreement + DP note + schedule,
+    stored as `ESIGN_PACK`); pre-disbursal has a new `DP_NOTE` check (sets generated before task 36 must be regenerated).
+  - Bank legal clauses (`cfg_legal_clause`, JPA) printed in the agreement (clauses 7+) and the DP note, changed through
+    config maker-checker (type `LEGAL_CLAUSE`): `GET/PUT/DELETE /api/v1/admin/legal-clauses/{documentType}/{language}/{clauseNo}`
+    (`ADMIN_LEGAL:VIEW` / `UPDATE`). Seeded text is marked PLACEHOLDER and the documents show DRAFT until the legal team's
+    wording is approved.
+  - Customer language (`los_language_preference`, JPA): `GET/PUT /api/v1/los/applications/{id}/language` (`LOS_LANGUAGE:SET`).
+    Hindi adds a Hindi KFS (`KFS_LOCAL`, `kfs_hi`) beside the English master and sends the KFS OTP from
+    `sms_hi.properties` (own DLT ids). Changing language before KFS acceptance regenerates the set; after it, LANG-102.
+  - PDF: OpenHTMLtoPDF moved to the maintained `io.github.openhtmltopdf` 1.2.4 (PDFBox 3; `PDDocument.load` ->
+    `Loader.loadPDF`). Hindi pages are laid out by the Java2D renderer and drawn as vector outlines (pdfbox-graphics2d),
+    because PDF text engines break Devanagari conjuncts; the Hindi PDF is not text-searchable. Noto Sans Devanagari (OFL)
+    bundled in `resources/fonts`.
+  - Migration `V202612181800` (permissions 148-150); it also adds the index on `rpt_regulatory_return_run.request_id`
+    missing from `V202612181600`.
 - Task 35 - backdated transactions recompute (Blueprint 5.4c): a receipt posted with a past value date, or an approved
   receipt reversal, now re-derives what the nightly jobs would have computed since that date, in the same transaction as
   the posting (`lms/recompute` module, `RecomputeApi`):

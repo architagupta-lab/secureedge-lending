@@ -36,6 +36,15 @@ public interface ProductApi {
     /** Active charge codes levied at {@code levyPoint} (e.g. DISBURSAL) - the product decides which of them apply. */
     java.util.List<String> chargeCodesAt(String levyPoint);
 
+    /** The product's active charges as told to the customer (schedule of charges document, KFS). */
+    java.util.List<ScheduleLine> scheduleOfCharges(String productCode);
+
+    /** @param value percent for PERCENT, rupees for FLAT */
+    record ScheduleLine(String chargeCode, String name, String description, String levyPoint, String calcType,
+            java.math.BigDecimal value, java.math.BigDecimal minAmount, java.math.BigDecimal maxAmount,
+            boolean gstApplicable) {
+    }
+
     /**
      * @param levyPoint SANCTION, DISBURSAL, EOD_OVERDUE, NACH_BOUNCE, FORECLOSURE, PREPAYMENT, DUE_DATE_CHANGE, DOCUMENT_ISSUE, MANUAL
      * @param freePerYear free copies per financial year (document charges only)

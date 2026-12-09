@@ -97,6 +97,8 @@ public class PreDisbursalService {
         out.add(new Check("KFS", "KFS accepted before signing", d.kfsAccepted(),
                 d.kfsAcceptedAt() == null ? "-" : d.kfsAcceptedAt().toString()));
         out.add(new Check("ESIGN", "Loan agreement eSigned", d.agreementSigned(), d.agreementSigned() ? "signed" : "pending"));
+        out.add(new Check("DP_NOTE", "DP note signed (part of the eSign pack)", d.dpNoteSigned(),
+                d.dpNoteSigned() ? "signed" : d.agreementSigned() ? "not in the signed pack - regenerate documents" : "pending"));
         out.add(new Check("MANDATE", "Repayment mandate active", d.mandateActive(),
                 d.umrn() == null ? "not registered" : d.mandateType() + " " + d.umrn()));
         var account = kyc.verifiedBankAccount(app.id());

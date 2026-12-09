@@ -1,0 +1,77 @@
+<html xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"/>
+<!-- Hindi KFS (task 36). Rendered by PdfRenderer's vector path (language hi): Devanagari shaped by Java2D.
+     The English KFS (kfs.html) is the master copy; keep both in step when the KFS format changes. -->
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm;
+          @bottom-center { content: "पृष्ठ " counter(page) " / " counter(pages); font-family: "Noto Sans Devanagari"; font-size: 8pt; color: #888; } }
+  body { font-family: "Noto Sans Devanagari"; font-size: 9.5pt; color: #1F2430; line-height: 1.45; }
+  h1 { font-size: 15pt; margin: 0 0 2mm 0; color: #D81F2C; }
+  h2 { font-size: 11pt; margin: 5mm 0 2mm 0; border-bottom: 1px solid #ECEEF3; padding-bottom: 1mm; }
+  .brand { font-weight: 700; font-size: 12pt; }
+  .muted { color: #6B7280; font-size: 8.5pt; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { border: 1px solid #DADDE5; padding: 1.6mm 2mm; vertical-align: top; }
+  th { background: #F4F5F9; text-align: left; font-weight: 700; }
+  .num { text-align: right; }
+  .key td:first-child { width: 58%; }
+  .big { font-size: 11pt; font-weight: 700; }
+  .box { border: 1px solid #F0424F; padding: 3mm; margin-top: 3mm; }
+</style>
+</head>
+<body>
+<p class="brand" th:text="${bank.name()}">Bank</p>
+<p class="muted" th:text="${bank.address()}">Address</p>
+<h1>मुख्य तथ्य विवरण (Key Fact Statement)</h1>
+<p class="muted">भाग 1 - ब्याज दर और शुल्क। आवेदन <span th:text="${app.applicationNo()}">APP</span>,
+स्वीकृति <span th:text="${terms.sanctionNo()}">SAN</span>, दिनांक <span th:text="${date}">date</span>।
+उधारकर्ता: <b th:text="${customer.name()}">Name</b> (CIF <span th:text="${customer.cifNo()}">CIF</span>)।</p>
+
+<table class="key">
+  <tr><th colspan="2">ऋण</th></tr>
+  <tr><td>1. स्वीकृत ऋण राशि</td><td class="num big" th:text="${fmt.inr(terms.amount())}">0</td></tr>
+  <tr><td>2. ऋण अवधि (महीने)</td><td class="num" th:text="${terms.tenureMonths()}">0</td></tr>
+  <tr><td>3. ब्याज दर (% प्रति वर्ष) और प्रकार</td><td class="num"><span th:text="${#numbers.formatDecimal(terms.roi(), 1, 2)}">0</span>% · <span th:text="${product.interestType() == 'FLOATING' ? 'परिवर्तनशील' : 'स्थिर'}">स्थिर</span>, घटते शेष पर</td></tr>
+  <tr><td>4. किस्तों की संख्या / किस्त राशि (EMI)</td><td class="num"><span th:text="${terms.tenureMonths()}">0</span> मासिक किस्तें, प्रत्येक <b th:text="${fmt.inr(terms.emi())}">0</b> (अंतिम किस्त <span th:text="${fmt.money(lastInstalment.emi())}">0</span>)</td></tr>
+  <tr><th colspan="2">ऋणदाता को देय शुल्क</th></tr>
+  <tr><td>5. प्रोसेसिंग शुल्क</td><td class="num" th:text="${fmt.inr(terms.processingFee())}">0</td></tr>
+  <tr><td>6. प्रोसेसिंग शुल्क पर GST</td><td class="num" th:text="${fmt.inr(terms.feeGst())}">0</td></tr>
+  <tr><td>7. कुल अग्रिम शुल्क (5 + 6)</td><td class="num" th:text="${fmt.inr(upfront)}">0</td></tr>
+  <tr><th colspan="2">कुल लागत</th></tr>
+  <tr><td>8. वितरित की जाने वाली शुद्ध राशि (1 - 7)</td><td class="num big" th:text="${fmt.inr(net)}">0</td></tr>
+  <tr><td>9. पूरी अवधि में देय कुल ब्याज</td><td class="num" th:text="${fmt.inr(totalInterest)}">0</td></tr>
+  <tr><td>10. उधारकर्ता द्वारा देय कुल राशि (मूलधन + ब्याज + शुल्क)</td><td class="num big" th:text="${fmt.inr(totalPayable)}">0</td></tr>
+  <tr><td>11. वार्षिक प्रतिशत दर (APR) - सभी लागतों सहित प्रभावी वार्षिक दर</td><td class="num big" th:text="${#numbers.formatDecimal(apr, 1, 2) + '%'}">0%</td></tr>
+</table>
+
+<div class="box">
+  <b>APR ब्याज दर से अधिक क्यों है:</b> इसमें अग्रिम शुल्क शामिल हैं, क्योंकि आपको
+  <span th:text="${fmt.inr(net)}">net</span> मिलते हैं, जबकि किस्तें <span th:text="${fmt.inr(terms.amount())}">amount</span>
+  पर गणना की जाती हैं। इस KFS में न दिखाया गया कोई भी शुल्क आपसे नहीं लिया जा सकता।
+</div>
+
+<h2>भाग 2 - अन्य गुणात्मक जानकारी</h2>
+<table class="key">
+  <tr><td>कूलिंग-ऑफ / लुक-अप अवधि</td><td>वितरण से <span th:text="${bank.coolingOffDays()}">3</span> दिन: आप मूलधन और आनुपातिक APR चुकाकर, बिना किसी दंड के, ऋण से बाहर निकल सकते हैं।</td></tr>
+  <tr><td>आकस्मिक शुल्क (बाउंस, दंड शुल्क, फोरक्लोज़र)</td><td>उत्पाद की शुल्क अनुसूची के अनुसार (साथ संलग्न)। दंड शुल्क मूलधन या ब्याज में नहीं जोड़े जाते।</td></tr>
+  <tr><td>वसूली</td><td>वसूली एजेंट बैंक की उचित व्यवहार संहिता का पालन करते हैं; कॉल केवल सुबह 08:00 से शाम 19:00 के बीच।</td></tr>
+  <tr><td>शिकायत निवारण अधिकारी</td><td><span th:text="${bank.grievanceOfficer()}">GRO</span> · <span th:text="${bank.grievancePhone()}">phone</span> · <span th:text="${bank.grievanceEmail()}">email</span></td></tr>
+  <tr><td>वितरण</td><td>केवल उधारकर्ता के अपने, बैंक द्वारा सत्यापित बैंक खाते में।</td></tr>
+</table>
+
+<h2>उदाहरण पुनर्भुगतान अनुसूची</h2>
+<table>
+  <tr><th class="num">क्र.</th><th class="num">प्रारंभिक मूलधन</th><th class="num">ब्याज</th><th class="num">मूलधन</th><th class="num">किस्त</th><th class="num">शेष मूलधन</th></tr>
+  <tr th:each="i : ${schedule}">
+    <td class="num" th:text="${i.number()}">1</td>
+    <td class="num" th:text="${fmt.money(i.opening())}">0</td>
+    <td class="num" th:text="${fmt.money(i.interest())}">0</td>
+    <td class="num" th:text="${fmt.money(i.principal())}">0</td>
+    <td class="num" th:text="${fmt.money(i.emi())}">0</td>
+    <td class="num" th:text="${fmt.money(i.closing())}">0</td>
+  </tr>
+</table>
+<p class="muted">पहली किस्त की तारीख से मासिक घटते शेष पर गणना; अंतिम किस्त में पूर्णांकन का समायोजन होता है।
+वास्तविक अनुसूची वितरण के समय बनाई जाती है। यह अंग्रेज़ी KFS का हिंदी अनुवाद है; किसी अंतर की स्थिति में अंग्रेज़ी KFS मान्य होगा।</p>
+</body>
+</html>

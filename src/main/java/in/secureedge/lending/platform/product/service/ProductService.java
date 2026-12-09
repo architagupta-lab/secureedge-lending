@@ -68,6 +68,16 @@ public class ProductService implements ProductApi {
 
     @Override
     @Transactional(readOnly = true)
+    public List<ScheduleLine> scheduleOfCharges(String productCode) {
+        return chargeTypes.scheduleOfCharges(productCode).stream().map(r -> new ScheduleLine(
+                (String) r.get("charge_code"), (String) r.get("name"), (String) r.get("description"),
+                (String) r.get("levy_point"), (String) r.get("calc_type"), (java.math.BigDecimal) r.get("value"),
+                (java.math.BigDecimal) r.get("min_amount"), (java.math.BigDecimal) r.get("max_amount"),
+                Boolean.TRUE.equals(r.get("gst_applicable")))).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public Optional<RateTerms> rateTerms(Long productId) {
         return products.findById(productId).map(p -> new RateTerms(p.getInterestType().name(), p.getBenchmark(), p.getSpread()));
     }

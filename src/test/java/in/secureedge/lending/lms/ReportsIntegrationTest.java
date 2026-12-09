@@ -161,7 +161,7 @@ class ReportsIntegrationTest extends PostgresIntegrationTest {
 
     private String pdfText(String url) throws Exception {
         byte[] pdf = mvc.perform(get(url).header("Authorization", ops)).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
-        try (PDDocument d = PDDocument.load(pdf)) {
+        try (PDDocument d = org.apache.pdfbox.Loader.loadPDF(pdf)) {
             PDFTextStripper stripper = new PDFTextStripper();
             stripper.setSortByPosition(true); // visual reading order (bold runs are separate content-stream chunks)
             return stripper.getText(d);

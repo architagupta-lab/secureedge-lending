@@ -192,6 +192,16 @@ to quote to support.
 | CHT-107 | 422 | Charge type added / removed since the change was requested |
 | CHT-108 | 422 | Another active charge type already covers this document |
 | CHT-404 | 404 | Charge type not found |
+| LANG-101 | 422 | language must be en (English) or hi (Hindi) |
+| LANG-102 | 422 | Customer has accepted the KFS - language can no longer change |
+| LGL-101 | 422 | Legal clause documentType must be LOAN_AGREEMENT or DP_NOTE |
+| LGL-102 | 422 | Agreement and DP note clauses are English only (legal master) |
+| LGL-103 | 422 | clauseNo out of range (agreement 7-99; 1-6 are printed from the sanction; DP note 1-99) |
+| LGL-104 | 422 | Clause title (3-150) / body (20-4000) required |
+| LGL-105 | 422 | legalRef (legal team approval reference) required; PLACEHOLDER is reserved |
+| LGL-106 | 422 | Clause added / missing / already withdrawn since the change was requested |
+| LGL-107 | 422 | The DP note must keep at least one clause |
+| LGL-404 | 404 | Legal clause not found |
 | PCH-107 | 422 | Product charge code is not an active charge in the charge master |
 | CHG-101 | 422 | Charge cannot be raised by hand (not manual-allowed) |
 | CHG-102 | 422 | Charge not configured for the loan's product |
