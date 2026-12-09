@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+### Added
+- Task 30 (Blueprint 5.1.6, 8.3, 9.3) - charge waiver, EMI due-date change and floating-rate ROI reset:
+  - Charge waiver with maker-checker: `GET /lms/loan-accounts/{id}/charges`, `POST|GET .../waivers`,
+    `POST .../waivers/{wid}/decision`. `lms_waiver`, `lms_charge.waived`; ledger WAIVER CHARGE CR; GL reverses the levy
+    (Dr charge income, Dr GST payable / Cr charge receivable). Permissions `LMS_WAIVER:REQUEST|APPROVE`.
+  - EMI due-date change with maker-checker: `POST|GET .../due-date-change-requests`, `POST .../{rid}/decision`.
+    New schedule version from the next unraised instalment; EMI and count unchanged; interest for the days moved added
+    to (or taken off) that instalment. `lms_due_date_change`; permissions `LMS_DUE_DATE:REQUEST|APPROVE`.
+  - Benchmark rates with maker-checker: `GET|POST /admin/benchmark-rates`, `POST /admin/benchmark-rates/{id}/decision`
+    (`cfg_benchmark_rate`, permissions `ADMIN_BENCHMARK:VIEW|CREATE|APPROVE`).
+  - ROI reset for floating-rate loans: `GET .../roi-reset/preview`, `POST .../roi-reset`, `POST /lms/roi-resets/run`
+    (bulk, one loan per transaction). New ROI = approved benchmark rate in force + loan spread (fixed on the first
+    reset from the rate at disbursal); CHANGE_EMI or CHANGE_TENURE. Loans now carry `interest_type`, `benchmark`,
+    `spread`, `roi_reset_on` (copied from the product version at handoff); `lms_modification.old_roi|new_roi`.
+    Permission `LMS_ROI_RESET:APPLY`.
+
 ## 0.19.0 — 2026-12-02
 ### Added
 - Communication layer `platform.communication` (Blueprint 16.4 – 16.7): journeys / steps (`com_journey`,

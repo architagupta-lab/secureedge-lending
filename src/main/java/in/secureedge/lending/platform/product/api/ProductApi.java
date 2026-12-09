@@ -14,6 +14,18 @@ public interface ProductApi {
     /** Charge configuration (cfg_product_charge), e.g. PROCESSING_FEE. */
     Optional<ChargeDto> findCharge(String productCode, String chargeCode);
 
+    /** Interest type and benchmark of a product version (FLOATING loans reset with their benchmark). */
+    Optional<RateTerms> rateTerms(Long productId);
+
+    /** The APPROVED benchmark rate in force on {@code onDate} (latest effective_from on or before it). */
+    Optional<BenchmarkRate> benchmarkRate(String benchmark, LocalDate onDate);
+
+    record RateTerms(String interestType, String benchmark, java.math.BigDecimal spread) {
+    }
+
+    record BenchmarkRate(Long id, String benchmark, java.math.BigDecimal rate, LocalDate effectiveFrom) {
+    }
+
     /** @param value percent for PERCENT, rupees for FLAT */
     record ChargeDto(String chargeCode, String calcType, java.math.BigDecimal value, java.math.BigDecimal minAmount,
             java.math.BigDecimal maxAmount, boolean gstApplicable) {

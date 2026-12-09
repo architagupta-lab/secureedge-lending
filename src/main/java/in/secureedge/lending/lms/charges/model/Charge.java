@@ -39,6 +39,10 @@ public class Charge {
     @Column(nullable = false)
     private BigDecimal paid;
 
+    /** Part of amount + gst forgiven by approved waivers (lms_waiver). */
+    @Column(nullable = false)
+    private BigDecimal waived;
+
     @Column(name = "levied_on", nullable = false)
     private LocalDate leviedOn;
 
@@ -60,12 +64,13 @@ public class Charge {
         this.amount = amount;
         this.gst = gst;
         this.paid = BigDecimal.ZERO;
+        this.waived = BigDecimal.ZERO;
         this.leviedOn = leviedOn;
         this.status = "DUE";
     }
 
     public BigDecimal outstanding() {
-        return amount.add(gst).subtract(paid);
+        return amount.add(gst).subtract(paid).subtract(waived);
     }
 
     public void pay(BigDecimal a) {
@@ -76,8 +81,20 @@ public class Charge {
         status = outstanding().signum() == 0 ? "PAID" : "DUE";
     }
 
+    /** Technical write-off: every open charge is marked WAIVED (the ledger balance is written off separately). */
     public void waive() {
         status = "WAIVED";
+    }
+
+    /** Approved waiver of {@code a} (part or all of the outstanding). Fully settled by a waiver -> WAIVED. */
+    public void waive(BigDecimal a) {
+        if (a.signum() <= 0 || a.compareTo(outstanding()) > 0) {
+            throw new IllegalStateException("Waiver exceeds outstanding on charge " + id);
+        }
+        waived = waived.add(a);
+        if (outstanding().signum() == 0) {
+            status = "WAIVED";
+        }
     }
 
     public void unpay(BigDecimal a) {
@@ -85,6 +102,6 @@ public class Charge {
             throw new IllegalStateException("Reversal exceeds paid on charge " + id);
         }
         paid = paid.subtract(a);
-        status = "DUE";
+        status = outstanding().signum() > 0 ? "DUE" : status;
     }
 }

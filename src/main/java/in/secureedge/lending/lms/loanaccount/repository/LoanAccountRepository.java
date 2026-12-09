@@ -24,4 +24,8 @@ public interface LoanAccountRepository extends JpaRepository<LoanAccount, Long>,
 
     @Query("select l.id from LoanAccount l where l.status in :statuses order by l.id")
     java.util.List<Long> idsByStatus(java.util.Collection<LoanAccount.Status> statuses);
+
+    @Query("select l.id from LoanAccount l where l.interestType = 'FLOATING' and l.benchmark = :benchmark"
+            + " and l.status in :statuses order by l.id")
+    java.util.List<Long> floatingIds(String benchmark, java.util.Collection<LoanAccount.Status> statuses);
 }

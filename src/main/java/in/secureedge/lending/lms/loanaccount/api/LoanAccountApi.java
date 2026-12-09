@@ -36,6 +36,12 @@ public interface LoanAccountApi {
     void bookCharge(Long loanId, String chargeRef, String chargeCode, java.math.BigDecimal amount,
             java.math.BigDecimal gst, LocalDate valueDate);
 
+    /**
+     * Books an approved charge waiver: ledger WAIVER CHARGE CR + GL reversing the levy
+     * (Dr charge income, Dr GST payable / Cr charge receivable).
+     */
+    void bookWaiver(Long loanId, String waiverRef, String chargeCode, BigDecimal base, BigDecimal gst, LocalDate valueDate);
+
     /** Reverses a receipt's bookings: REVERSAL ledger entries (DR) and instalment paid amounts restored. */
     void reverseAllocations(Long loanId, String receiptRef, LocalDate valueDate, List<Booking> bookings);
 
@@ -69,6 +75,25 @@ public interface LoanAccountApi {
     /** New schedule version from the next unraised instalment; updates EMI, tenure, maturity. */
     void reschedule(Long loanId, BigDecimal newEmi, int remainingInstallments, String reason);
 
+    /**
+     * Due-date change: new schedule version from the next unraised instalment, first due on {@code firstDue} with the new
+     * EMI day; EMI and instalment count unchanged; {@code firstInstalmentAdjustment} (signed) = interest for the days the
+     * first due moves, added to that instalment. @return the new maturity date
+     */
+    LocalDate changeDueDay(Long loanId, int newEmiDay, LocalDate firstDue, BigDecimal firstInstalmentAdjustment, String reason);
+
+    /** Interest type, benchmark and spread of the loan (floating-rate reset, Blueprint 5.1.6). */
+    FloatingTerms floatingTerms(Long loanId);
+
+    /** Fixes the loan's spread over its benchmark (set once, on the first reset). */
+    void fixSpread(Long loanId, BigDecimal spread);
+
+    /** ROI reset: new ROI from {@code on}, new schedule version from the next unraised instalment. */
+    void resetRoi(Long loanId, BigDecimal newRoi, BigDecimal newEmi, int remainingInstallments, LocalDate on, String reason);
+
+    /** Serviced floating-rate loans on a benchmark - for a bulk reset. */
+    List<Long> floatingLoanIds(String benchmark);
+
     /** Marks the loan CLOSED (only when principal, dues, interest and charges are all zero). */
     void close(Long loanId, LocalDate date);
 
@@ -85,6 +110,10 @@ public interface LoanAccountApi {
 
     /** Refund of excess held: ledger EXCESS DR (REFUND) + GL. */
     void bookRefund(Long loanId, BigDecimal amount, String ref, LocalDate date);
+
+    record FloatingTerms(String interestType, String benchmark, BigDecimal spread, LocalDate roiResetOn,
+            LocalDate disbursalDate) {
+    }
 
     record WriteOff(BigDecimal principal, BigDecimal interest, BigDecimal charges) {
     }

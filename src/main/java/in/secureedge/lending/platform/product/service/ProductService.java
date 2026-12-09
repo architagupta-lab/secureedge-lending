@@ -47,6 +47,18 @@ public class ProductService implements ProductApi {
         return productJdbcRepository.findActiveCharge(productCode, chargeCode).stream().findFirst();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<RateTerms> rateTerms(Long productId) {
+        return products.findById(productId).map(p -> new RateTerms(p.getInterestType().name(), p.getBenchmark(), p.getSpread()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<BenchmarkRate> benchmarkRate(String benchmark, LocalDate onDate) {
+        return productJdbcRepository.findBenchmarkRate(benchmark, onDate);
+    }
+
     @Transactional(readOnly = true)
     public List<ProductDto> listAll() {
         return products.findAllByOrderByCodeAscEffectiveFromDesc().stream().map(ProductService::toDto).toList();

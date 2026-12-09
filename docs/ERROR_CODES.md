@@ -168,6 +168,28 @@ to quote to support.
 | SRV-108 | 422 | Loan cannot be restructured in its current status |
 | SRV-109 | 422 | Interest-only months 0-6 and at least one amortising instalment |
 | SRV-110 | 403 | Maker-checker: requester cannot approve the restructure |
+| SRV-111 | 422 | Due date can change only on a regular loan with no dues |
+| SRV-112 | 422 | The EMI day is already the requested day |
+| SRV-113 | 422 | A due-date change is already pending for this loan |
+| SRV-114 | 403 | Maker-checker: requester cannot decide the due-date change |
+| SRV-115 | 422 | No future instalment left to move / reschedule |
+| ROI-101 | 422 | Loan is not a floating-rate loan |
+| ROI-102 | 422 | No approved benchmark rate in force on the business date |
+| ROI-103 | 422 | No approved benchmark rate on the disbursal date - spread cannot be fixed |
+| ROI-104 | 422 | EMI no longer covers the monthly interest - use CHANGE_EMI |
+| ROI-105 | 422 | Tenure would pass the product maximum - use CHANGE_EMI |
+| ROI-106 | 422 | Reset ROI would not be positive |
+| BMR-101 | 422 | Benchmark rate must be between 0 and 30 percent |
+| BMR-102 | 422 | The benchmark already has a rate from that date |
+| BMR-103 | 403 | Maker-checker: maker cannot approve the rate |
+| BMR-404 | 404 | No pending benchmark rate |
+| WVR-101 | 422 | Charges can be waived only on a serviced loan |
+| WVR-102 | 422 | Charge has nothing outstanding |
+| WVR-103 | 422 | Waiver must be more than 0 and at most the outstanding |
+| WVR-104 | 422 | A waiver request is already pending for this charge |
+| WVR-105 | 403 | Maker-checker: requester cannot decide the waiver |
+| WVR-106 | 422 | Charge outstanding fell after the request - reject and raise a new one |
+| WVR-404 | 404 | Charge or pending waiver not found on this loan |
 | NPA-101 | 422 | Only an NPA loan can be marked loss / written off |
 | NPA-102 | 422 | Already classified as loss |
 | NPA-103 | 403 | Maker-checker: requester cannot approve |
