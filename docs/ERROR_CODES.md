@@ -268,3 +268,4 @@ to quote to support.
 | RGR-102 | 422 | Regulatory return: no end-of-day portfolio snapshot on or before that date |
 | RGR-103 | 422 | Regulatory return is switched off |
 | RGR-404 | 404 | Unknown regulatory return |
+| RCM-101 | 422 | Backdated recompute: fromDate must be before the business date |

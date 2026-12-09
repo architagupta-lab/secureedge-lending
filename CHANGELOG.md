@@ -2,6 +2,22 @@
 
 ## Unreleased
 ### Added
+- Task 35 - backdated transactions recompute (Blueprint 5.4c): a receipt posted with a past value date, or an approved
+  receipt reversal, now re-derives what the nightly jobs would have computed since that date, in the same transaction as
+  the posting (`lms/recompute` module, `RecomputeApi`):
+  - DPD history rows and the loan's current DPD (instalment demand minus value-dated receipts, reversals net out as if the
+    receipt never happened); interest accrual rows (opening principal as-of each date, cumulative accrued-not-due);
+  - late-payment (penal) charges that would not have been levied because the instalment was already paid on the levy date:
+    an unpaid one is cancelled (ledger + GL reversed, dedup key released so the nightly job levies it again if the
+    instalment turns overdue after a reversal), a part-paid one is only reported (`penalNeedsReview`);
+  - the borrower's current asset classification is re-run. Past classification rows, provisions and frozen report
+    snapshots are not rewritten (they are what was reported then).
+  - A backdated receipt no longer pays charges levied after its value date. Loans with a restructure / reschedule / ROI reset /
+    due-date change on or after the date, non-serviced loans, and dates beyond `secureedge.lms.recompute.max-backdate-days`
+    (180) are recorded as UNSUPPORTED in `lms_recompute_run` instead of being recomputed. If month-end accrual GL was already
+    posted for the period, the run reports `accrualGlTrueUpRequired` (no automatic GL true-up).
+  - `POST/GET /api/v1/lms/loan-accounts/{id}/recompute` (`LMS_RECOMPUTE:RUN` / `VIEW`); switch off the automatic trigger with
+    `secureedge.lms.recompute.auto=false`.
 - Task 33 - month-end jobs (Blueprint 10.3, 13.1b):
   - `MonthEndAccrualGlJob` (EOD #80, the blueprint's InterestGlCapitalisationJob): interest accrued since the last due date
     but not yet due is booked at month-end (Dr `INTEREST_ACCRUED` / Cr `INTEREST_INCOME`, value date = month-end) and

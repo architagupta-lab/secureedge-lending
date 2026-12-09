@@ -118,6 +118,22 @@ public interface LoanAccountApi {
     record WriteOff(BigDecimal principal, BigDecimal interest, BigDecimal charges) {
     }
 
+    /**
+     * Rewrites the derived history from a past value date (task 35): DPD history rows and accrual rows re-derived from
+     * value-dated ledger facts, then the loan's current DPD is refreshed for {@code today}.
+     */
+    HistoryRebuild rebuildHistory(Long loanId, LocalDate from, LocalDate today);
+
+    /** Earliest value date on which each instalment was fully paid (absent while unpaid). */
+    java.util.Map<Integer, LocalDate> clearedOn(Long loanId);
+
+    /** Why a backdated recompute cannot be automatic for this loan (schedule changed since the date), if so. */
+    Optional<String> recomputeBlocker(Long loanId, LocalDate from);
+
+    /** @param accrualGlPosted month-end accrual GL already posted on/after the date (a true-up is then needed) */
+    record HistoryRebuild(int dpdRowsChanged, int accrualRowsChanged, BigDecimal accrualDelta, BigDecimal accrualGlPosted) {
+    }
+
     record ServicingFacts(LocalDate disbursalDate, LocalDate lastDueDate, int nextInstallmentNo, LocalDate nextDueDate,
             int remainingInstallments, int emiDay) {
     }

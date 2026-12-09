@@ -100,6 +100,34 @@ public class ChargeService implements ChargeApi, EodJob {
         charges.findById(chargeId).orElseThrow().unpay(amount);
     }
 
+    @Override
+    @Transactional
+    public PenalReassessment reassessPenal(Long loanId, java.util.Map<Integer, LocalDate> clearedOn, LocalDate today,
+            String reason) {
+        List<Long> cancelled = new java.util.ArrayList<>();
+        List<Long> review = new java.util.ArrayList<>();
+        String prefix = "PENAL:" + loanId + ":";
+        for (Charge c : charges.findByLoanAccountIdOrderByLeviedOnAscIdAsc(loanId)) {
+            if (!c.getDedupKey().startsWith(prefix) || "WAIVED".equals(c.getStatus())) {
+                continue;
+            }
+            LocalDate cleared = clearedOn.get(Integer.parseInt(c.getDedupKey().substring(prefix.length())));
+            if (cleared == null || cleared.isAfter(c.getLeviedOn())) {
+                continue; // instalment was still unpaid on the levy date: the charge stands
+            }
+            if (c.getPaid().signum() != 0) {
+                review.add(c.getId());
+                continue;
+            }
+            loans.bookWaiver(loanId, "CANCEL-" + c.getId(), c.getChargeCode(), c.getAmount(), c.getGst(), today);
+            c.cancel();
+            audit.record("LMS_CHARGE", c.getId(), "CANCELLED", Map.of("status", "DUE"), Map.of("status", "WAIVED", "reason",
+                    reason == null ? "Backdated receipt cleared the instalment on " + cleared : reason));
+            cancelled.add(c.getId());
+        }
+        return new PenalReassessment(cancelled, review);
+    }
+
     // ------------------------------------------------------------------ EOD #5 PenalChargeJob
 
     @Override

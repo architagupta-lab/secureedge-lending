@@ -51,6 +51,7 @@ public class LoanAccountService implements LoanAccountApi {
     private final AuditApi audit;
     private final LmsProperties props;
     private final LoanAccountJdbcRepository loanAccountJdbcRepository;
+    private final HistoryRebuildService historyRebuild;
     private final in.secureedge.lending.platform.product.api.ProductApi products;
 
     /** LOS -> LMS handoff (Blueprint 11.2 step 2). Idempotent: one loan per application. */
@@ -246,6 +247,26 @@ public class LoanAccountService implements LoanAccountApi {
                 .map(InstallmentDue::getDueDate).filter(d -> !d.isAfter(date)).max(LocalDate::compareTo)
                 .orElse(LocalDate.of(1900, 1, 1));
         loanAccountJdbcRepository.upsertInterestAccrual(loanId, date, principal, l.getRoi(), amount, amount, loanId, lastDue, date);
+    }
+
+    @Override
+    @Transactional
+    public HistoryRebuild rebuildHistory(Long loanId, LocalDate from, LocalDate today) {
+        HistoryRebuild r = historyRebuild.rebuild(loanId, from, today);
+        updateDpd(loanId, today); // current DPD (and today's history row) from the corrected instalment state
+        return r;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Map<Integer, LocalDate> clearedOn(Long loanId) {
+        return historyRebuild.clearedOn(loanId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> recomputeBlocker(Long loanId, LocalDate from) {
+        return historyRebuild.blocker(loanId, from);
     }
 
     /** DPD = business date - due date of the oldest unpaid instalment above tolerance (Blueprint 10.4). */

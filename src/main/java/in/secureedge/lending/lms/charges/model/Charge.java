@@ -97,6 +97,16 @@ public class Charge {
         }
     }
 
+    /** Cancels an unpaid levy: fully waived, dedup key released (suffix) so a fresh levy is possible. */
+    public void cancel() {
+        if (paid.signum() != 0 || waived.signum() != 0) {
+            throw new IllegalStateException("Charge " + id + " is already settled in part; cannot cancel");
+        }
+        waived = amount.add(gst);
+        status = "WAIVED";
+        dedupKey = dedupKey + "#X" + id;
+    }
+
     public void unpay(BigDecimal a) {
         if (a.compareTo(paid) > 0) {
             throw new IllegalStateException("Reversal exceeds paid on charge " + id);

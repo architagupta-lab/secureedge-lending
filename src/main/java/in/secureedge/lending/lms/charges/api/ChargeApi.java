@@ -33,6 +33,17 @@ public interface ChargeApi {
     /** Marks every open charge WAIVED (technical write-off - the ledger CHARGE balance is written off separately). */
     void writeOffOpen(Long loanId);
 
+    /**
+     * Backdated recompute (task 35): cancels late-payment charges that would not have been levied because the instalment
+     * was already fully paid on the levy date ({@code clearedOn}: instalment no -> value date it was cleared). An unpaid charge
+     * is cancelled (ledger + GL reversed, dedup key released so the nightly job re-levies if the instalment turns overdue
+     * again); a charge already (part-)paid is only reported for manual refund.
+     */
+    PenalReassessment reassessPenal(Long loanId, java.util.Map<Integer, LocalDate> clearedOn, LocalDate today, String reason);
+
+    record PenalReassessment(List<Long> cancelled, List<Long> needsReview) {
+    }
+
     record Quote(String calcType, BigDecimal amount, BigDecimal gst) {
         public BigDecimal total() {
             return amount.add(gst);

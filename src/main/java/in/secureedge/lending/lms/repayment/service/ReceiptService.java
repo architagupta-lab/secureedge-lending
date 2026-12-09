@@ -44,6 +44,11 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
     private final DataScopeService dataScope;
     private final AuditApi audit;
     private final ReceiptJdbcRepository receiptJdbcRepository;
+    private final in.secureedge.lending.lms.recompute.api.RecomputeApi recompute;
+
+    /** Backdated receipts / reversals recompute DPD, accrual, penal charges and classification (task 35). */
+    @org.springframework.beans.factory.annotation.Value("${secureedge.lms.recompute.auto:true}")
+    private boolean autoRecompute;
 
     public record Posted(Receipt receipt, List<Appropriation.Allocation> allocations, boolean replay) {
     }
@@ -85,6 +90,7 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
                 .map(d -> new Appropriation.Due(d.installmentNo(), d.dueDate(), d.interestOutstanding(), d.principalOutstanding()))
                 .toList();
         List<Appropriation.ChargeDue> chargeDues = recovery ? List.of() : charges.open(loanId).stream()
+                .filter(c -> !c.leviedOn().isAfter(vd)) // a charge levied after the value date was not yet due then
                 .map(c -> new Appropriation.ChargeDue(c.id(), c.leviedOn(), c.outstanding())).toList();
         // written-off loan: the whole receipt is a recovery of a written-off debt (no ledger balance left)
         List<Appropriation.Allocation> alloc = recovery
@@ -133,6 +139,9 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
         v.put("valueDate", vd);
         v.put("allocation", alloc.stream().map(a -> a.bucket() + ":" + a.component() + "=" + a.amount()).toList());
         audit.record(AUDIT, r.getId(), "POSTED", null, v);
+        if (autoRecompute && !recovery && vd.isBefore(today)) {
+            recompute.recompute(loanId, vd, "RECEIPT", r.getReceiptNo(), null, user.userId());
+        }
         return new Posted(r, alloc, false);
     }
 
@@ -206,6 +215,9 @@ public class ReceiptService implements in.secureedge.lending.lms.repayment.api.R
         receiptJdbcRepository.markReversalApproved(approver, r.getId());
         audit.record(AUDIT, r.getId(), "REVERSED", Map.of("status", "SUCCESS"), Map.of("status", "REVERSED",
                 "receiptNo", r.getReceiptNo(), "amount", r.getAmount()));
+        if (autoRecompute && r.getValueDate().isBefore(businessDate.today())) {
+            recompute.recompute(loanId, r.getValueDate(), "RECEIPT_REVERSAL", r.getReceiptNo(), null, approver);
+        }
     }
 
     private Receipt receipt(Long loanId, Long receiptId, UserContext user) {

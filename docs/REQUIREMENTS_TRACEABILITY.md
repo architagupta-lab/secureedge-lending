@@ -97,7 +97,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 5.3 | Appropriation order (charges → overdue interest → overdue principal → current → excess) | Done (0.7) | `Appropriation` golden tests + lifecycle test |
 | 5.4a | Immutable ledger, reversals only | Done (0.7) | `@Immutable` entity, no setters, DB revoke UPDATE/DELETE for the app role (afterMigrate) |
 | 5.4b | Penal charges not capitalised | Done (0.8) | `lms_charge` separate from principal/interest; flat late-payment charge once per instalment; appropriated first |
-| 5.4c | Backdated transactions recompute DPD/accrual/classification | Partial | backdated receipts allocate as of value date; past DPD history / accruals are not rewritten yet |
+| 5.4c | Backdated transactions recompute DPD/accrual/classification | Done (task 35) | `lms/recompute`: backdated receipt / reversal rewrites DPD history, accrual rows, penal charges and current classification from value-dated ledger facts; schedule-changed loans recorded UNSUPPORTED; GL true-up of already-posted month-end accrual flagged, not automatic |
 | 5.4d | GL posting for every financial transaction, EOD reconciliation | Partial | balanced journals for disbursal, EMI demand, charges, receipts, reversals; EOD GlPostingJob to CBS (0.8); CBS ↔ LMS reconciliation report pending |
 | 5.4e | BusinessDateService.today(), never LocalDate.now() | Done | ArchUnit rule; date rolled by EOD |
 
