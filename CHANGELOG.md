@@ -2,6 +2,20 @@
 
 ## Unreleased
 ### Added
+- Task 33 - month-end jobs (Blueprint 10.3, 13.1b):
+  - `MonthEndAccrualGlJob` (EOD #80, the blueprint's InterestGlCapitalisationJob): interest accrued since the last due date
+    but not yet due is booked at month-end (Dr `INTEREST_ACCRUED` / Cr `INTEREST_INCOME`, value date = month-end) and
+    `AccrualReversalJob` (#85) reverses it on the first EOD of the next month, because the EMI-due posting then books the
+    whole instalment interest. GL only; the loan ledger is not touched; NPA loans are skipped. Holiday days between business
+    days are accrued. `lms_accrual_gl` (one row per loan and month-end) makes it idempotent. New GL account
+    `INTEREST_ACCRUED` (dev GL code, replace with the bank's). `GET /lms/month-end/accrual-gl?asOf=` (`REPORT:MIS`).
+  - `RegulatoryReturnsJob` (#118): generates every active return of `cfg_regulatory_return` (CRILC_SMA, PROVISIONING,
+    NPA_MOVEMENT, PORTFOLIO) as at the month-end and keeps the run history (`rpt_regulatory_return_run`).
+    `GET /lms/regulatory-returns`, `GET .../{code}/runs`, `POST .../{code}/generate?asOf=&force=` (`REPORT:REGULATORY`);
+    files download with `/reports/requests/{id}/download`. Output is CSV until the bank's XBRL / CIMS formats are known.
+    A failed report is recorded on its run and does not stop EOD.
+  - `MonthEndApi` (platform.batch): one month-end rule for month-end jobs: the last calendar day, or a catch-up on the first
+    EOD after a month-end that had no EOD (holiday, upgrade).
 - Task 32 - charge master and levy points (bank schedule of charges):
   - Charge master `cfg_charge_type` (name, levy point, GST default, free document copies per financial year, manual
     allowed): `GET /admin/charge-types[/{code}]`, `PUT|DELETE /admin/charge-types/{code}` through the configuration

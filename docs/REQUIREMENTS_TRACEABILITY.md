@@ -26,7 +26,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 2.4 | Rule-based underwriting, deviations, delegation of powers | Done (0.5) | `platform/rules`, `los/underwriting`, `platform/workflow` |
 | 2.5 | Auto sanction letter, KFS, loan agreement | Done (0.6) | `los/documentation` + templates/documents (PDF, Noto Sans, hash) |
 | 2.6 | Handoff to LMS & CBS | Partial | `ApplicationReadyForDisbursalEvent` published (no PII); LMS consumer + CBS posting in Phase 4 |
-| 2.7 | Repayment schedule, interest accrual, EMI | Partial | dated schedule + BPI, EMI demand, daily accrual done (0.7); month-end accrual GL, NPA income reversal pending |
+| 2.7 | Repayment schedule, interest accrual, EMI | Partial | dated schedule + BPI, EMI demand, daily accrual done (0.7); month-end accrual GL with next-month reversal done (task 33); NPA income reversal pending |
 | 2.8 | NACH, UPI, CASA auto-debit, branch collection | Partial | receipts any mode (0.7); NACH / UPI AutoPay presentation, response ingestion, bounce + re-presentation (0.8, mock sponsor bank); CASA auto-debit pending |
 | 2.9 | Overdue, DPD buckets, field collection | Done (0.11) | DPD + buckets, `lms.collection` cases, allocation, field receipts (web; BC Android app = decision 15.3g) |
 | 2.10 | SMA/NPA tagging (IRACP) | Done (0.9) | `lms.assetclassification`, borrower level, EOD #7 |
@@ -216,7 +216,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 10.1c | Flat-rate EMI + APR on reducing basis for KFS | Partial | APR (IRR × 12) done and golden-tested; flat-rate products not built |
 | 10.1d | Broken-period interest | Not started | |
 | 10.2 | Schedule generation, ACTUAL_365 / 30_360, versioned | Partial | dated schedule with BPI, stored versioned (0.7, golden); day-count variants pending |
-| 10.3 | Daily accrual, month-end GL, NPA income reversal | Partial | daily accrual; NPA income reversal to suspense, NPA interest to suspense, cash-basis recognition (0.9); month-end accrual GL pending |
+| 10.3 | Daily accrual, month-end GL, NPA income reversal | Partial | daily accrual; NPA income reversal to suspense, NPA interest to suspense, cash-basis recognition (0.9); month-end accrual GL (booked at month-end, reversed next month) done (task 33) |
 | 10.4 | DPD calculation with tolerance | Done (0.7) | oldest unpaid due above tolerance; DPD 0 on due date (tested) |
 | 10.5 | IRACP classification table (config) | Done (0.9) | `AssetClassifier` (table-driven, boundary tests) + IRACP lifecycle test |
 | 10.6 | FOIR, max EMI, reverse EMI eligible amount, secured min(…), LTV | Done (0.4) | `CreditCalculator`; gold LTV cap / HL slabs via product config only |
@@ -277,7 +277,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | ID | Requirement | Status |
 |---|---|---|
 | 13.1 | 13 EOD jobs in order, restartable, idempotent, ShedLock, bat_job_run/error, alerts | Partial | all 13 jobs (0.14: #1 EodPreCheckJob with day lock, #9 + stale drafts, #11 NotificationJob, replaced in 0.19 by ReminderJourneyJob - the 16.4 journey); restart-safe; failure alerts by SMS + e-mail; runbook docs/runbooks/eod-failure.md. Open: #3 presentation lead days (presents on the due date), Spring Batch vs EodRunner decision (6.2h) |
-| 13.1b | Month-end and year-end jobs | Partial | ProvisioningJob (0.9), BureauReportingFileJob (0.13); InterestGlCapitalisationJob, RegulatoryReturnsJob, year-end bulk interest certificates pending (certificates are on demand) |
+| 13.1b | Month-end and year-end jobs | Partial | ProvisioningJob (0.9), BureauReportingFileJob (0.13); MonthEndAccrualGlJob + AccrualReversalJob (the blueprint InterestGlCapitalisationJob) and RegulatoryReturnsJob (CSV; XBRL / CIMS formats wait for the bank) done in task 33; year-end bulk interest certificates pending (certificates are on demand) |
 | 13.1c | Business date roll respecting holidays | Done (0.7) | mst_holiday |
 | 13.2 | Blueprint 13.2 reports (14 lines), async heavy reports | Done (0.13) | `lms.reporting`: APPLICATION_PIPELINE, SANCTION_REGISTER, DEVIATION_REPORT, DISBURSAL_REGISTER, DCB, DPD_SMA, NPA_MOVEMENT, PROVISIONING, PORTFOLIO, NACH, COLLECTION_AGENT, CIC_FILE + CRILC_SMA, AUDIT_ACTIVITY; SOA / interest certificate / NOC PDFs; preview + async CSV + audited download; daily snapshot table |
 | 13.2b | Excel / PDF output for heavy reports | Partial | CSV (UTF-8 BOM, opens in Excel, formula-injection guard); native .xlsx and report-level PDF not built |

@@ -264,3 +264,7 @@ to quote to support.
 | SCD-404 | 404 | Scorecard not found |
 | DLG-101..111 | 422 | Delegation matrix admin: role, branch type, amount, level, rank, product, duplicate, ladder, last default rule, product change |
 | DLG-404 | 404 | Delegation rule not found |
+| RGR-101 | 422 | Regulatory return: asOf cannot be after the business date |
+| RGR-102 | 422 | Regulatory return: no end-of-day portfolio snapshot on or before that date |
+| RGR-103 | 422 | Regulatory return is switched off |
+| RGR-404 | 404 | Unknown regulatory return |

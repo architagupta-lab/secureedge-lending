@@ -249,6 +249,14 @@ Month-end ProvisioningJob: exposure (principal outstanding) split secured (≤ c
    Catch-up as of the previous month-end when that month-end had no EOD (holiday, upgrade, late start) -
    decision depends only on EOD history, so it is stable within a run and on restart.
 GET /lms/portfolio/asset-quality: loans, principal, provision by class; gross NPA %.
+Month-end interest GL (task 33; MonthEndApi decides the month-end: last calendar day, or a catch-up on the first EOD after
+   a month-end with no EOD - the same rule as ProvisioningJob):
+   #80 MonthEndAccrualGlJob - per loan (not NPA): interest accrued since the last due date, every calendar day, booked
+        Dr INTEREST_ACCRUED / Cr INTEREST_INCOME at the month-end (lms_accrual_gl, one row per loan + month-end)
+   #85 AccrualReversalJob - first EOD of the next month: the same amount reversed, because the EMI-due posting books the
+        whole instalment interest; the loan ledger is never touched
+   #118 RegulatoryReturnsJob - each active cfg_regulatory_return generated as an rpt_report_request for the month-end,
+        run history in rpt_regulatory_return_run (CSV; XBRL / CIMS format adapter later); failure does not stop EOD
 ```
 
 ## 15. Prepayment, foreclosure, closure (Phase 5b)
