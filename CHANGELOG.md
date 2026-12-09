@@ -17,6 +17,13 @@
     `spread`, `roi_reset_on` (copied from the product version at handoff); `lms_modification.old_roi|new_roi`.
     Permission `LMS_ROI_RESET:APPLY`.
 
+## Unreleased
+### Added
+- Task 31, admin APIs with maker-checker and audit: `/api/v1/admin/products/{id}/charges`, `/products/{id}/checklist`,
+  `/scorecards` (immutable versions) and `/delegation-matrix`. Writes return 202 with a PENDING request; another admin
+  approves or rejects under `/api/v1/admin/config-changes` (new `cfg_change_request`, permissions `ADMIN_CONFIG:VIEW` /
+  `ADMIN_CONFIG:APPROVE`). The requester cannot approve their own change (CFG-103).
+
 ## 0.19.0 — 2026-12-02
 ### Added
 - Communication layer `platform.communication` (Blueprint 16.4 – 16.7): journeys / steps (`com_journey`,

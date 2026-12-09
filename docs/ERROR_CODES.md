@@ -226,3 +226,22 @@ to quote to support.
 | COM-404 | 404 | Journey step / script / pause / call / payment link not found |
 | AI-404 | 404 | No pending change / unknown inference |
 | DOCN-113 | 422 | Documents do not match the sanction (AI sanction consistency check in AUTO) - regenerate before eSign |
+| CFG-101 | 422 | Unknown config change type |
+| CFG-102 | 409 | A change for this item is already pending |
+| CFG-103 | 403 | Maker-checker: the requester cannot approve their own change |
+| CFG-104 | 409 | Change request is not pending |
+| CFG-105 | 422 | Reason must be 5 to 300 characters |
+| CFG-106 | 422 | Rejection needs remarks |
+| CFG-107 | 422 | Unknown status filter |
+| CFG-404 | 404 | Config change request not found |
+| PCH-101..106 | 422 | Product charge admin: code, calcType, value, amount limits, changed since request, deactivate non-active |
+| CHK-101..105 | 422 | Document checklist admin: applicant role, document type, mandatory / sort order, changed since request, deactivate non-active |
+| SCD-101..106 | 422 | Scorecard definition: code, parameters, weights (sum 100), bands, band coverage, grades |
+| SCD-107 | 422 | Cannot deactivate the only active default scorecard |
+| SCD-108 | 422 | New version must start today or later and after the latest version |
+| SCD-109 | 422 | Unknown product |
+| SCD-110 | 422 | Scorecard version already inactive |
+| SCD-111 | 422 | Scorecard versions are immutable: request a new version |
+| SCD-404 | 404 | Scorecard not found |
+| DLG-101..111 | 422 | Delegation matrix admin: role, branch type, amount, level, rank, product, duplicate, ladder, last default rule, product change |
+| DLG-404 | 404 | Delegation rule not found |
