@@ -183,6 +183,25 @@ to quote to support.
 | BMR-102 | 422 | The benchmark already has a rate from that date |
 | BMR-103 | 403 | Maker-checker: maker cannot approve the rate |
 | BMR-404 | 404 | No pending benchmark rate |
+| CHT-101 | 422 | Charge type code must be 3-30 capital letters, digits, underscore |
+| CHT-102 | 422 | Charge type name is required |
+| CHT-103 | 422 | levyPoint must be DISBURSAL, DUE_DATE_CHANGE, DOCUMENT_ISSUE or MANUAL |
+| CHT-104 | 422 | documentType / freePerYear only (and always) for DOCUMENT_ISSUE |
+| CHT-105 | 422 | System charge: only name, description and GST default can change; cannot deactivate |
+| CHT-106 | 422 | No active charge type to deactivate |
+| CHT-107 | 422 | Charge type added / removed since the change was requested |
+| CHT-108 | 422 | Another active charge type already covers this document |
+| CHT-404 | 404 | Charge type not found |
+| PCH-107 | 422 | Product charge code is not an active charge in the charge master |
+| CHG-101 | 422 | Charge cannot be raised by hand (not manual-allowed) |
+| CHG-102 | 422 | Charge not configured for the loan's product |
+| CHG-103 | 422 | Percentage charge needs baseAmount |
+| CHG-104 | 422 | A request for this charge is already pending on the loan |
+| CHG-105 | 403 | Maker-checker: requester cannot decide the charge |
+| CHG-106 | 422 | Charges can be raised only on a serviced loan |
+| CHG-404 | 404 | No pending charge request |
+| DOC-101 | 422 | Documents cannot be issued for the loan's status |
+| DOC-102 | 422 | NOC is issued only for a closed loan |
 | WVR-101 | 422 | Charges can be waived only on a serviced loan |
 | WVR-102 | 422 | Charge has nothing outstanding |
 | WVR-103 | 422 | Waiver must be more than 0 and at most the outstanding |

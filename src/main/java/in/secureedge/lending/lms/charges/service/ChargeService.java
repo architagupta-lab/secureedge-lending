@@ -54,6 +54,27 @@ public class ChargeService implements ChargeApi, EodJob {
     }
 
     @Override
+    @Transactional
+    public List<Long> levyAt(String levyPoint, Long loanId, String productCode, String dedupPrefix, BigDecimal base,
+            LocalDate valueDate) {
+        List<Long> ids = new java.util.ArrayList<>();
+        for (String code : products.chargeCodesAt(levyPoint)) {
+            levy(loanId, productCode, code, dedupPrefix + ":" + code, base, valueDate).ifPresent(ids::add);
+        }
+        return ids;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Quote> quote(String productCode, String chargeCode, BigDecimal base) {
+        return products.findCharge(productCode, chargeCode).map(c -> {
+            var fee = FeeCalculator.charge(c.calcType(), c.value(), Money.of(base == null ? BigDecimal.ZERO : base),
+                    c.minAmount(), c.maxAmount(), c.gstApplicable(), gstPercent);
+            return new Quote(c.calcType(), fee.amount().amount(), fee.gst().amount());
+        });
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<OpenCharge> open(Long loanId) {
         return charges.findByLoanAccountIdOrderByLeviedOnAscIdAsc(loanId).stream()

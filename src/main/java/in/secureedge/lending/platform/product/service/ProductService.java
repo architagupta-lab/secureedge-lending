@@ -27,6 +27,7 @@ public class ProductService implements ProductApi {
 
     private final LoanProductRepository products;
     private final ProductJdbcRepository productJdbcRepository;
+    private final in.secureedge.lending.platform.product.repository.ChargeTypeJdbcRepository chargeTypes;
     private final AuditApi audit;
 
     @Override
@@ -45,6 +46,24 @@ public class ProductService implements ProductApi {
     @Transactional(readOnly = true)
     public Optional<ChargeDto> findCharge(String productCode, String chargeCode) {
         return productJdbcRepository.findActiveCharge(productCode, chargeCode).stream().findFirst();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ChargeTypeDto> chargeType(String code) {
+        return chargeTypes.find(code);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ChargeTypeDto> chargeTypeForDocument(String documentType) {
+        return chargeTypes.findActiveForDocument(documentType);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> chargeCodesAt(String levyPoint) {
+        return chargeTypes.activeCodesAt(levyPoint);
     }
 
     @Override

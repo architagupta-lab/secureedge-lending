@@ -6,6 +6,7 @@ import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.common.exception.BusinessException;
 import in.secureedge.lending.platform.common.exception.NotFoundException;
 import in.secureedge.lending.platform.common.security.UserContext;
+import in.secureedge.lending.platform.product.api.ProductApi;
 import in.secureedge.lending.platform.product.model.LoanProduct;
 import in.secureedge.lending.platform.product.repository.LoanProductRepository;
 import in.secureedge.lending.platform.product.repository.ProductChargeAdminJdbcRepository;
@@ -40,6 +41,7 @@ public class ProductChargeAdminService implements ConfigChangeHandler {
 
     private final LoanProductRepository products;
     private final ProductChargeAdminJdbcRepository charges;
+    private final in.secureedge.lending.platform.product.repository.ChargeTypeJdbcRepository chargeTypes;
     private final ConfigChangeApi changes;
     private final AuditApi audit;
     private final ObjectMapper json;
@@ -95,6 +97,10 @@ public class ProductChargeAdminService implements ConfigChangeHandler {
             return;
         }
         checkAmounts(p);
+        if (chargeTypes.find(p.chargeCode()).filter(ProductApi.ChargeTypeDto::active).isEmpty()) {
+            throw new BusinessException("PCH-107", p.chargeCode() + " is not an active charge in the charge master "
+                    + "(/api/v1/admin/charge-types) - add it there first");
+        }
         if (action == ConfigChangeAction.CREATE && existing != null) {
             throw new BusinessException("PCH-105", "The charge was added since this change was requested: reject it and request again");
         }

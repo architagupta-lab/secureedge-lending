@@ -27,6 +27,23 @@ public interface ProductApi {
     }
 
     /** @param value percent for PERCENT, rupees for FLAT */
+    /** Charge master entry (cfg_charge_type). */
+    Optional<ChargeTypeDto> chargeType(String code);
+
+    /** The active charge type issued with copies of {@code documentType} (NOC, SOA, ...), if any. */
+    Optional<ChargeTypeDto> chargeTypeForDocument(String documentType);
+
+    /** Active charge codes levied at {@code levyPoint} (e.g. DISBURSAL) - the product decides which of them apply. */
+    java.util.List<String> chargeCodesAt(String levyPoint);
+
+    /**
+     * @param levyPoint SANCTION, DISBURSAL, EOD_OVERDUE, NACH_BOUNCE, FORECLOSURE, PREPAYMENT, DUE_DATE_CHANGE, DOCUMENT_ISSUE, MANUAL
+     * @param freePerYear free copies per financial year (document charges only)
+     */
+    record ChargeTypeDto(String code, String name, String description, String levyPoint, String documentType,
+            Integer freePerYear, boolean manualAllowed, boolean gstDefault, boolean active) {
+    }
+
     record ChargeDto(String chargeCode, String calcType, java.math.BigDecimal value, java.math.BigDecimal minAmount,
             java.math.BigDecimal maxAmount, boolean gstApplicable) {
     }

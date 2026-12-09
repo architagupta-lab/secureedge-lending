@@ -51,7 +51,20 @@ insert into cfg_product_charge (id, product_code, charge_code, calc_type, value,
  -- Foreclosure / part-prepayment: fixed-rate products only (floating-rate loans to individuals: none, RBI).
  (10, 'PL_SALARIED', 'FORECLOSURE_CHARGE', 'PERCENT', 4.0000, null, null, true),
  (11, 'PL_SALARIED', 'PREPAYMENT_CHARGE',  'PERCENT', 2.0000, null, null, true),
- (12, 'GL_GOLD',     'FORECLOSURE_CHARGE', 'PERCENT', 1.0000, null, null, true)
+ (12, 'GL_GOLD',     'FORECLOSURE_CHARGE', 'PERCENT', 1.0000, null, null, true),
+ -- Task 32 demo values (replace with the bank's schedule of charges)
+ (13, 'PL_SALARIED', 'DUE_DATE_CHANGE_CHARGE', 'FLAT', 500, null, null, true),
+ (14, 'PL_SALARIED', 'NOC_DUPLICATE_CHARGE',   'FLAT', 500, null, null, true),
+ (15, 'PL_SALARIED', 'SOA_CHARGE',             'FLAT', 200, null, null, true),
+ (16, 'PL_SALARIED', 'INTEREST_CERT_CHARGE',   'FLAT', 200, null, null, true),
+ (17, 'PL_SALARIED', 'SCHEDULE_COPY_CHARGE',   'FLAT', 200, null, null, true),
+ (18, 'PL_SALARIED', 'DOCUMENT_COPY_CHARGE',   'FLAT', 500, null, null, true),
+ (19, 'PL_SALARIED', 'MANDATE_SWAP_CHARGE',    'FLAT', 300, null, null, true),
+ (20, 'HL_STANDARD', 'CERSAI_CHARGE',          'FLAT', 100, null, null, true),
+ (21, 'HL_STANDARD', 'LEGAL_VERIFICATION_CHARGE', 'FLAT', 3000, null, null, true),
+ (22, 'HL_STANDARD', 'VALUATION_CHARGE',       'FLAT', 2500, null, null, true),
+ (23, 'HL_STANDARD', 'SOA_CHARGE',             'FLAT', 200, null, null, true),
+ (24, 'GL_GOLD',     'SOA_CHARGE',             'FLAT', 100, null, null, true)
 on conflict (product_code, charge_code) do nothing;
 
 -- Users (password Secure@123)

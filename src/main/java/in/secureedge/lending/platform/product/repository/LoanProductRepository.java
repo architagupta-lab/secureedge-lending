@@ -21,4 +21,6 @@ public interface LoanProductRepository extends JpaRepository<LoanProduct, Long> 
     List<LoanProduct> findAllByOrderByCodeAscEffectiveFromDesc();
 
     boolean existsByCodeAndEffectiveFrom(String code, LocalDate effectiveFrom);
+
+    boolean existsByCode(String code);
 }

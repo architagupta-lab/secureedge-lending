@@ -14,6 +14,16 @@ public interface ChargeApi {
     Optional<Long> levy(Long loanId, String productCode, String chargeCode, String dedupKey, BigDecimal base,
             LocalDate valueDate);
 
+    /**
+     * Levies every charge the product has configured among the charge master's codes for {@code levyPoint} (e.g. DISBURSAL,
+     * DUE_DATE_CHANGE), each once per {@code dedupPrefix + ":" + code}. @return ids of the charges levied now
+     */
+    List<Long> levyAt(String levyPoint, Long loanId, String productCode, String dedupPrefix, BigDecimal base,
+            LocalDate valueDate);
+
+    /** What a configured charge would come to on {@code base} (FLAT ignores the base), without levying it. */
+    Optional<Quote> quote(String productCode, String chargeCode, BigDecimal base);
+
     List<OpenCharge> open(Long loanId);
 
     void pay(Long chargeId, BigDecimal amount);
@@ -22,6 +32,12 @@ public interface ChargeApi {
 
     /** Marks every open charge WAIVED (technical write-off - the ledger CHARGE balance is written off separately). */
     void writeOffOpen(Long loanId);
+
+    record Quote(String calcType, BigDecimal amount, BigDecimal gst) {
+        public BigDecimal total() {
+            return amount.add(gst);
+        }
+    }
 
     record OpenCharge(Long id, String code, LocalDate leviedOn, BigDecimal outstanding) {
     }

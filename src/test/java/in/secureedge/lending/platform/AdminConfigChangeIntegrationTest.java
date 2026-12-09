@@ -49,6 +49,11 @@ class AdminConfigChangeIntegrationTest extends PostgresIntegrationTest {
         pl = jdbc.queryForObject("select id from cfg_loan_product where code = 'PL_SALARIED' order by effective_from desc limit 1", Long.class);
     }
 
+    /** Task 32: a product charge must use a code from the charge master. */
+    private void masterCode(String code) {
+        jdbc.update("insert into cfg_charge_type (code, name, levy_point, manual_allowed) values (?, 'Test fee', 'MANUAL', true)", code);
+    }
+
     private ResultActions send(MockHttpServletRequestBuilder req, String token, String body) throws Exception {
         return mvc.perform(req.header("Authorization", token).contentType(JSON).content(body));
     }
@@ -69,6 +74,7 @@ class AdminConfigChangeIntegrationTest extends PostgresIntegrationTest {
     void productChargeFlow() throws Exception {
         init();
         String code = "TEST_FEE_" + sfx;
+        masterCode(code);
         String body = "{\"calcType\":\"FLAT\",\"value\":250,\"gstApplicable\":true,\"reason\":\"New test fee\"}";
         long id = pending(put("/api/v1/admin/products/" + pl + "/charges/" + code), body);
         assertThat(jdbc.queryForObject("select count(*) from cfg_product_charge where charge_code = ?", Long.class, code)).isZero();
@@ -107,6 +113,7 @@ class AdminConfigChangeIntegrationTest extends PostgresIntegrationTest {
     void rejectAndCancel() throws Exception {
         init();
         String code = "TEST_REJ_" + sfx;
+        masterCode(code);
         String body = "{\"calcType\":\"FLAT\",\"value\":10,\"reason\":\"Will be rejected\"}";
         long id = pending(put("/api/v1/admin/products/" + pl + "/charges/" + code), body);
         mvc.perform(post(CHANGES + "/" + id + "/reject").header("Authorization", checker).contentType(JSON).content("{}"))

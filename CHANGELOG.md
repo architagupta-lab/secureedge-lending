@@ -2,6 +2,17 @@
 
 ## Unreleased
 ### Added
+- Task 32 - charge master and levy points (bank schedule of charges):
+  - Charge master `cfg_charge_type` (name, levy point, GST default, free document copies per financial year, manual
+    allowed): `GET /admin/charge-types[/{code}]`, `PUT|DELETE /admin/charge-types/{code}` through the configuration
+    maker-checker (`/admin/config-changes`). `cfg_product_charge.charge_code` now references it (PCH-107 for unknown codes).
+  - `GET /products/{code}/schedule-of-charges`.
+  - Manual charges with maker-checker: `GET .../charge-requests/available`, `POST|GET .../charge-requests`,
+    `POST .../charge-requests/{rid}/decision` (`lms_charge_request`; permissions `LMS_CHARGE:REQUEST|APPROVE`).
+  - Document copies issued to the customer: `POST|GET .../document-issues` (NOC, SOA, interest certificate, schedule);
+    free within the yearly quota, then the product's document charge (`lms_document_issue`; `LMS_DOCUMENT:ISSUE`).
+  - Automatic levy points: charges configured at DISBURSAL (stamp duty, CERSAI) on full disbursal; DUE_DATE_CHANGE fee on
+    approval of a due-date change. Demo values for the new charges in the dev seed.
 - Task 30 (Blueprint 5.1.6, 8.3, 9.3) - charge waiver, EMI due-date change and floating-rate ROI reset:
   - Charge waiver with maker-checker: `GET /lms/loan-accounts/{id}/charges`, `POST|GET .../waivers`,
     `POST .../waivers/{wid}/decision`. `lms_waiver`, `lms_charge.waived`; ledger WAIVER CHARGE CR; GL reverses the levy

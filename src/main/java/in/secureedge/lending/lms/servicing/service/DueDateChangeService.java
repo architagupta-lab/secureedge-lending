@@ -39,6 +39,7 @@ public class DueDateChangeService {
     private static final Set<String> ALLOWED = Set.of("ACTIVE", "RESTRUCTURED");
 
     private final LoanAccountApi loans;
+    private final in.secureedge.lending.lms.charges.api.ChargeApi charges;
     private final BusinessDateService businessDate;
     private final DataScopeService dataScope;
     private final AuditApi audit;
@@ -78,11 +79,17 @@ public class DueDateChangeService {
         LocalDate maturity = loans.changeDueDay(loanId, p.newEmiDay(), p.newNextDue(), p.interestAdjustment(),
                 "DUE_DATE_CHANGE " + p.oldEmiDay() + " -> " + p.newEmiDay());
         repository.approveDueDateChange(requestId, p, maturity, user.userId(), remarks);
+        // task 32: the due-date change fee from the product's schedule of charges, if any (once per request)
+        List<Long> fees = charges.levyAt("DUE_DATE_CHANGE", loanId, l.productCode(), "DDC:" + requestId, l.emi(),
+                businessDate.today());
         repository.insertModification(loanId, "DUE_DATE_CHANGE", businessDate.today(), p.interestAdjustment(), l.emi(), l.emi(),
                 l.tenureMonths(), l.tenureMonths(), null, null, "DDC-" + requestId, user.userId());
         audit.record(AUDIT, loanId, "DUE_DATE_CHANGED", Map.of("emiDay", p.oldEmiDay(), "nextDue", p.oldNextDue()),
-                Map.of("requestId", requestId, "emiDay", p.newEmiDay(), "nextDue", p.newNextDue(), "maturity", maturity));
-        return repository.getDueDateChange(requestId);
+                Map.of("requestId", requestId, "emiDay", p.newEmiDay(), "nextDue", p.newNextDue(), "maturity", maturity,
+                        "feeChargeIds", fees));
+        Map<String, Object> out = new java.util.LinkedHashMap<>(repository.getDueDateChange(requestId));
+        out.put("feeChargeIds", fees);
+        return out;
     }
 
     @Transactional(readOnly = true)
