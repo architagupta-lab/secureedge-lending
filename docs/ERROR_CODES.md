@@ -63,6 +63,11 @@ to quote to support.
 | KYC-103 | 422 | Result cannot be overridden (e.g. NOT_FOUND / INVALID) — re-run the check |
 | KYC-104 | 403 | Maker-checker: the application's creator cannot override its KYC results |
 | KYC-105 | 422 | Required checks not passed (message lists which) |
+| KYC-107 | 422 | AADHAAR_OTP is two steps: use /kyc/aadhaar-otp/request and /verify |
+| KYC-108 | 422 | Not a valid Aadhaar number (12 digits, Verhoeff) |
+| KYC-109 | 429 | Too many Aadhaar OTP requests for this applicant today |
+| KYC-110 | 422 | Customer consent for Aadhaar authentication is required |
+| KYC-111 | 422 | Aadhaar OTP request is already used, locked or expired: request a new OTP |
 | KYC-106 | 422 | Account number / IFSC missing for PENNY_DROP / IFSC |
 | KYC-404 | 404 | Verification not found |
 | DOC-101 | 422 | Only PDF, JPG, PNG accepted (checked from file content, not the name) |

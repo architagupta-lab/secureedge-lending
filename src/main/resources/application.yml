@@ -99,6 +99,9 @@ secureedge:
       read-timeout: 30s
       retries: 2
       retry-backoff: 500ms
+    aadhaar:
+      # mock = deterministic stand-in (OTP 123456); none = not configured (KUA/ASA licence pending), KYC falls back to manual
+      mode: ${AADHAAR_MODE:mock}
     bureau:
       mode: ${BUREAU_MODE:mock}
     sms:

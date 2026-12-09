@@ -21,7 +21,6 @@ import in.secureedge.lending.los.kyc.model.NameMatcher;
 import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.common.security.UserContext;
 import in.secureedge.lending.platform.common.util.Masking;
-import in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException;
 import in.secureedge.lending.platform.common.exception.BusinessException;
 import in.secureedge.lending.platform.common.exception.NotFoundException;
 import in.secureedge.lending.platform.customer.api.CustomerApi;
@@ -68,6 +67,7 @@ public class KycService implements KycApi {
     private final UserApi users;
     private final AuditApi audit;
     private final KycProperties props;
+    private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
     private final in.secureedge.lending.platform.masters.api.MastersApi masters;
 
     /** Bank details for PENNY_DROP; ignored for other checks. Holds a raw account number - do not log. */
@@ -105,10 +105,8 @@ public class KycService implements KycApi {
             UserContext user) {
         ApplicationSummaryDto app = applications.getVisible(applicationId, user);
         assertKycStage(app);
-        if (Objects.equals(app.createdBy(), user.userId())) {
-            throw new AccessDeniedBusinessException(KycErrors.MAKER_CHECKER,
-                    "Maker-checker: the user who created the application cannot override its KYC results");
-        }
+        makerChecker.requireDifferentUser(app.createdBy(), user.userId(), KycErrors.MAKER_CHECKER,
+                "Maker-checker: the user who created the application cannot override its KYC results");
         KycVerification v = verifications.findById(verificationId)
                 .filter(x -> x.getApplicationId().equals(applicationId))
                 .orElseThrow(() -> new NotFoundException(KycErrors.NOT_FOUND, "Verification not found"));
@@ -186,6 +184,8 @@ public class KycService implements KycApi {
                 // task 38: a wrong IFSC is stopped here, before a paid provider call / a mandate or disbursal that bounces
                 yield verifyEdge.verifyBankAccount(bank.accountNumber(), masters.requireValidIfsc(bank.ifsc()), person.name(), ref);
             }
+            case AADHAAR_OTP -> throw new BusinessException(KycErrors.USE_AADHAAR_FLOW,
+                    "Aadhaar OTP is a two-step check: use /kyc/aadhaar-otp/request and /kyc/aadhaar-otp/verify");
             case IFSC -> {
                 if (bank == null || bank.ifsc() == null || bank.ifsc().isBlank()) {
                     throw new BusinessException(KycErrors.BANK_DETAILS_REQUIRED, "IFSC is required");

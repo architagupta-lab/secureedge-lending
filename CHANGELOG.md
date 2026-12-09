@@ -2,6 +2,19 @@
 
 ## Unreleased
 ### Added
+- Task 39 - Aadhaar OTP eKYC (Blueprint 4.1, 11), on a mock until the bank has its KUA/ASA licence:
+  - `AadhaarPort` (request OTP / verify OTP) with `MockAadhaarAdapter` (OTP 123456; last four digits 0000 not linked,
+    9999 outage, 1111 partial name, 2222 other person) and `UnconfiguredAadhaarAdapter` (`secureedge.integration.aadhaar.mode=none`:
+    every call is "not configured", KYC falls back to the manual check). A real adapter replaces the mock when the licence arrives.
+  - New check `AADHAAR_OTP` (not required by default; add it in `cfg_kyc_requirement` per product) with its own two-step
+    flow: `POST /api/v1/los/applications/{id}/kyc/aadhaar-otp/request` (applicant, Aadhaar number, customer consent) and
+    `.../verify` (OTP request id, OTP). The Aadhaar number is checked (12 digits, Verhoeff), sent to the port and forgotten: only
+    the vendor's OTP transaction id (while pending) and, on success, the vendor's reference token (`vendor_ref`) are kept.
+    It is not in the API log, audit log or any table. Name is scored like the other checks (pass / review / fail); a
+    date-of-birth difference sends it to review. 3 wrong OTPs lock the request (check FAILED), the OTP lives 10 minutes, 5 OTP
+    requests per applicant per day (`secureedge.kyc.aadhaar-otp.*`). Vendor outage = REVIEW, so an officer can verify manually.
+  - Migration `V202612190900` (`los_aadhaar_otp`, `AADHAAR_OTP` allowed in `los_kyc_verification`). KYC officer override
+    now also goes through the central `MakerCheckerApi` (it was missed in task 37).
 - Task 38 - pincode / IFSC masters, customer addresses, remaining unique numbers (JPA entities throughout):
   - `mst_pincode` (city, district, state, serviceable, negative area) with lookup / search for staff and admin
     maintenance (`ADMIN_MASTERS:MANAGE`). The negative-area flag changes only through `mst_pincode_change`: one admin

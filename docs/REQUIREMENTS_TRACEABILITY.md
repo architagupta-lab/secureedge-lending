@@ -59,7 +59,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 4.1.1a | Draft auto-save | Done | PUT /applications/{id}; web: LoanDetailsCard |
 | 4.1.1b | Duplicate check (PAN + product + open application) | Done | LOS-104 |
 | 4.1.2 | KYC: PAN, mobile→UPI, penny-drop, IFSC | Done | `los/kyc` |
-| 4.1.2a | Aadhaar OTP / offline XML eKYC | Not started | needs KUA/ASA adapter |
+| 4.1.2a | Aadhaar OTP / offline XML eKYC | Partial (task 39) | OTP flow + reference token on a mock adapter (`AadhaarPort`); real KUA/ASA adapter pending the licence; offline XML not built |
 | 4.1.2b | CKYC search/download | Not started | needs CERSAI adapter |
 | 4.1.2c | Penny-less / hybrid account verification | Partial | port method covers both; mock only |
 | 4.1.2d | Cheque OCR | Not started | Verify Edge / AI 16.2 #2 |
