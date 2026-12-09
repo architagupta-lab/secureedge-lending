@@ -202,6 +202,26 @@ to quote to support.
 | LGL-106 | 422 | Clause added / missing / already withdrawn since the change was requested |
 | LGL-107 | 422 | The DP note must keep at least one clause |
 | LGL-404 | 404 | Legal clause not found |
+| PIN-101 | 422 | Pincode must be 6 digits and cannot start with 0 |
+| PIN-102 | 422 | stateCode must be the 2-letter state code |
+| PIN-103 | 422 | A negative-area change for this pincode is already pending |
+| PIN-104 | 403 | Maker-checker: the requester cannot approve / reject the negative-area change |
+| PIN-105 | 422 | Pincode is already (not) a negative area |
+| PIN-106 | 422 | Negative-area change already decided |
+| PIN-404 | 404 | Pincode / pincode change not found |
+| IFSC-101 | 422 | Invalid IFSC format |
+| IFSC-103 | 422 | IFSC not in the IFSC master or inactive (penny drop, branch setup) |
+| IFSC-104 | 422 | IFSC search needs a bank and/or a city / branch |
+| IFSC-404 | 404 | IFSC not found |
+| ADDR-101 | 422 | Address type must be CURRENT, PERMANENT or OFFICE |
+| ADDR-102 | 422 | Pincode not in the pincode master or inactive |
+| ADDR-103 | 422 | Address line 1 required (3-200); line 2 max 200, landmark max 100 |
+| ADDR-104 | 422 | Address locked: an application of the customer is between sanction and disbursal |
+| ADDR-106 | 422 | Reason required when replacing an existing address |
+| ADDR-404 | 404 | Customer has no address of that type |
+| LOS-114 | 422 | Primary applicant's current address required before submission |
+| LOS-115 | 422 | Negative-area pincode - new applications not accepted |
+| LOS-116 | 422 | Pincode outside the bank's service area |
 | PCH-107 | 422 | Product charge code is not an active charge in the charge master |
 | CHG-101 | 422 | Charge cannot be raised by hand (not manual-allowed) |
 | CHG-102 | 422 | Charge not configured for the loan's product |

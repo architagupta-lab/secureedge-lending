@@ -25,7 +25,7 @@ The bank's legal team must approve its wording through Admin - Legal clauses bef
 <p class="muted">Clauses 1-6 are filled from the sanction; clauses from 7 are the bank's approved legal text.</p>
 <p>This agreement is made on <span th:text="${date}">date</span> at <span th:text="${branch.name()}">branch</span> between
 <b th:text="${bank.name()}">Bank</b> ("the Lender") and <b th:text="${customer.name()}">Name</b>, CIF
-<span th:text="${customer.cifNo()}">CIF</span> ("the Borrower").</p>
+<span th:text="${customer.cifNo()}">CIF</span><span th:if="${address != null}" th:text="${', residing at ' + address}"></span> ("the Borrower").</p>
 <h2>1. Loan</h2>
 <p>The Lender agrees to lend <b th:text="${fmt.inr(terms.amount())}">0</b> under sanction
 <span th:text="${terms.sanctionNo()}">SAN</span> for <span th:text="${terms.tenureMonths()}">0</span> months at

@@ -32,6 +32,14 @@ public class MastersService implements MastersApi {
     private final BranchRepository branches;
     private final ReasonCodeRepository reasonCodes;
     private final LookupRepository lookups;
+    private final in.secureedge.lending.platform.masters.repository.PincodeRepository pincodes;
+    private final in.secureedge.lending.platform.masters.repository.BankIfscRepository ifscs;
+
+    /** MASTER (default): an IFSC must be in the IFSC master; FORMAT: format only, until the RBI file is loaded. */
+    @org.springframework.beans.factory.annotation.Value("${secureedge.masters.ifsc-validation:MASTER}")
+    private String ifscValidation = "MASTER";
+
+    private static final java.util.regex.Pattern IFSC = java.util.regex.Pattern.compile("^[A-Z]{4}0[A-Z0-9]{6}$");
 
     @Override
     public Optional<BranchDto> findBranch(Long id) {
@@ -77,6 +85,34 @@ public class MastersService implements MastersApi {
             throw new NotFoundException("MST-404", "Unknown master type: " + type);
         }
         return items;
+    }
+
+    @Override
+    public Optional<in.secureedge.lending.platform.masters.api.PincodeDto> findPincode(String pincode) {
+        return pincode == null ? Optional.empty() : pincodes.findByPincode(pincode.trim()).map(GeoMasterService::toDto);
+    }
+
+    @Override
+    public Optional<in.secureedge.lending.platform.masters.api.IfscDto> findIfsc(String ifsc) {
+        return ifsc == null ? Optional.empty()
+                : ifscs.findByIfsc(ifsc.trim().toUpperCase(Locale.ROOT)).map(IfscAdminService::toDto);
+    }
+
+    @Override
+    public String requireValidIfsc(String ifsc) {
+        String code = ifsc == null ? "" : ifsc.trim().toUpperCase(Locale.ROOT);
+        if (!IFSC.matcher(code).matches()) {
+            throw new in.secureedge.lending.platform.common.exception.BusinessException("IFSC-101",
+                    "Invalid IFSC format (4 letters, 0, 6 letters/digits)");
+        }
+        if ("FORMAT".equalsIgnoreCase(ifscValidation)) {
+            return code;
+        }
+        if (!ifscs.findByIfsc(code).map(i -> i.isActive()).orElse(false)) {
+            throw new in.secureedge.lending.platform.common.exception.BusinessException("IFSC-103",
+                    "IFSC " + code + " is not in the IFSC master (or is inactive) - check the code with the customer");
+        }
+        return code;
     }
 
     private static BranchDto toDto(Branch b) {

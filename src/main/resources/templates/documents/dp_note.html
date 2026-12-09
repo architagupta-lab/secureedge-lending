@@ -23,7 +23,7 @@ legal team must approve it through Admin - Legal clauses.</p>
 <div class="frame">
   <p>Place: <b th:text="${branch.name()}">Branch</b> &#160;&#160;&#160; Date: <b th:text="${date}">date</b></p>
   <p class="amount" th:text="${fmt.inr(terms.amount())}">Rs 0</p>
-  <p>On demand, I/We, <b th:text="${customer.name()}">Name</b> (CIF <span th:text="${customer.cifNo()}">CIF</span>),
+  <p>On demand, I/We, <b th:text="${customer.name()}">Name</b> (CIF <span th:text="${customer.cifNo()}">CIF</span>)<span th:if="${address != null}" th:text="${', residing at ' + address}"></span>,
   promise to pay <b th:text="${bank.name()}">Bank</b> or order the sum of <b th:text="${fmt.inr(terms.amount())}">0</b>
   together with interest at <b th:text="${#numbers.formatDecimal(terms.roi(), 1, 2) + '%'}">0%</b> per annum, for value
   received under sanction <span th:text="${terms.sanctionNo()}">SAN</span>.</p>

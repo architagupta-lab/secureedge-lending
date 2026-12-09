@@ -160,6 +160,9 @@ secureedge:
   alerts:
     sms-mobiles: ${OPS_ALERT_MOBILES:}   # comma separated; EOD failure alerts (Blueprint 13.1)
     emails: ${OPS_ALERT_EMAILS:}
+  masters:
+    # MASTER: an IFSC must be in mst_ifsc (load the RBI IFSC file first); FORMAT: format check only (task 38)
+    ifsc-validation: ${IFSC_VALIDATION:MASTER}
   los:
     draft-expiry-days: 30
   lms:

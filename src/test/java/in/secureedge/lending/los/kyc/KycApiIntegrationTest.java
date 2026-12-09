@@ -175,7 +175,8 @@ class KycApiIntegrationTest extends PostgresIntegrationTest {
         String body = """
                 {"channel":"BRANCH","productCode":"PL_SALARIED","branchCode":"PAT001","requestedAmount":300000.00,
                  "tenureMonths":36,"purpose":"MEDICAL","primaryApplicant":{"name":"Asha Verma","dob":"1991-03-15",
-                 "pan":"%s","mobile":"9812345678","employmentType":"SALARIED","monthlyIncome":65000.00}}""".formatted(pan);
+                 "pan":"%s","mobile":"9812345678","employmentType":"SALARIED","monthlyIncome":65000.00,
+                 "address":{"line1":"12 Gandhi Maidan Road","pincode":"800001"}}}""".formatted(pan);
         long id = body(mvc.perform(post("/api/v1/los/applications").header("Authorization", token)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())).at("/data/applicationId").asLong();

@@ -118,6 +118,8 @@ public class DocumentationService implements DocumentationApi {
         m.put("product", p);
         m.put("branch", branch);
         m.put("customer", customer);
+        // task 38: the borrower's communication address on the letter, KFS, agreement and DP note
+        m.put("address", customers.communicationAddress(app.primaryCustomerId()).map(a -> a.singleLine()).orElse(null));
         m.put("terms", t);
         m.put("upfront", upfront);
         m.put("net", net);

@@ -25,4 +25,18 @@ public interface CustomerApi {
 
     /** Customers registered with this mobile number (inbound WhatsApp / call identification). */
     java.util.List<Long> idsByMobile(String mobile);
+
+    /**
+     * Adds or replaces the customer's address of {@code data.type()} (task 38). The pincode must be active in the pincode
+     * master; city / district / state are taken from it. The first address becomes the communication address.
+     * Fails (ADDR-104) while an {@link AddressChangeGuard} blocks changes. Unchanged data is a no-op.
+     *
+     * @param reason required when an existing address is replaced (audited)
+     */
+    AddressDto saveAddress(Long customerId, AddressData data, String reason);
+
+    java.util.List<AddressDto> addresses(Long customerId);
+
+    /** Where letters and notices go: the communication address (falls back to CURRENT). */
+    Optional<AddressDto> communicationAddress(Long customerId);
 }

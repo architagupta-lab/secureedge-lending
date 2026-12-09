@@ -22,6 +22,7 @@ public class CustomerService implements CustomerApi {
 
     private final CustomerRepository customers;
     private final PiiCrypto crypto;
+    private final CustomerAddressService addressService;
 
     @Override
     @Transactional
@@ -69,6 +70,22 @@ public class CustomerService implements CustomerApi {
     public List<Long> idsByMobile(String mobile) {
         return mobile == null || mobile.isBlank() ? List.of()
                 : customers.findTop20ByMobileHash(crypto.hash(mobile)).stream().map(Customer::getId).toList();
+    }
+
+    @Override
+    public in.secureedge.lending.platform.customer.api.AddressDto saveAddress(Long customerId,
+            in.secureedge.lending.platform.customer.api.AddressData data, String reason) {
+        return addressService.save(customerId, data, reason);
+    }
+
+    @Override
+    public List<in.secureedge.lending.platform.customer.api.AddressDto> addresses(Long customerId) {
+        return addressService.list(customerId);
+    }
+
+    @Override
+    public Optional<in.secureedge.lending.platform.customer.api.AddressDto> communicationAddress(Long customerId) {
+        return addressService.communication(customerId);
     }
 
     /** Dedupe search by exact PAN or mobile (Blueprint 9.1 POST /customers/search). */

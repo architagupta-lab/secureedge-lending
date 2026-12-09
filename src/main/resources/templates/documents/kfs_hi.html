@@ -25,7 +25,7 @@
 <h1>मुख्य तथ्य विवरण (Key Fact Statement)</h1>
 <p class="muted">भाग 1 - ब्याज दर और शुल्क। आवेदन <span th:text="${app.applicationNo()}">APP</span>,
 स्वीकृति <span th:text="${terms.sanctionNo()}">SAN</span>, दिनांक <span th:text="${date}">date</span>।
-उधारकर्ता: <b th:text="${customer.name()}">Name</b> (CIF <span th:text="${customer.cifNo()}">CIF</span>)।</p>
+उधारकर्ता: <b th:text="${customer.name()}">Name</b> (CIF <span th:text="${customer.cifNo()}">CIF</span>)<span th:if="${address != null}" th:text="${', ' + address}"></span>।</p>
 
 <table class="key">
   <tr><th colspan="2">ऋण</th></tr>

@@ -68,6 +68,7 @@ public class KycService implements KycApi {
     private final UserApi users;
     private final AuditApi audit;
     private final KycProperties props;
+    private final in.secureedge.lending.platform.masters.api.MastersApi masters;
 
     /** Bank details for PENNY_DROP; ignored for other checks. Holds a raw account number - do not log. */
     public record BankDetails(String accountNumber, String ifsc) {
@@ -182,13 +183,14 @@ public class KycService implements KycApi {
             case UPI_NAME -> verifyEdge.mobileToUpiName(person.mobile(), person.name(), ref);
             case PENNY_DROP -> {
                 requireBank(bank);
-                yield verifyEdge.verifyBankAccount(bank.accountNumber(), bank.ifsc().toUpperCase(), person.name(), ref);
+                // task 38: a wrong IFSC is stopped here, before a paid provider call / a mandate or disbursal that bounces
+                yield verifyEdge.verifyBankAccount(bank.accountNumber(), masters.requireValidIfsc(bank.ifsc()), person.name(), ref);
             }
             case IFSC -> {
                 if (bank == null || bank.ifsc() == null || bank.ifsc().isBlank()) {
                     throw new BusinessException(KycErrors.BANK_DETAILS_REQUIRED, "IFSC is required");
                 }
-                yield verifyEdge.lookupIfsc(bank.ifsc().toUpperCase(), ref);
+                yield verifyEdge.lookupIfsc(masters.requireValidIfsc(bank.ifsc()), ref);
             }
         };
         Integer score = type.isNameMatched() && r.status() == VerificationStatus.VERIFIED

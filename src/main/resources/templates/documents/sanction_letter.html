@@ -20,7 +20,7 @@
 <body>
 <p class="brand" th:text="${bank.name()}">Bank</p>
 <p class="muted"><span th:text="${branch.name()}">Branch</span> (<span th:text="${branch.code()}">CODE</span>) · <span th:text="${date}">date</span></p>
-<p>To<br/><b th:text="${customer.name()}">Name</b><br/>CIF <span th:text="${customer.cifNo()}">CIF</span></p>
+<p>To<br/><b th:text="${customer.name()}">Name</b><br/><span th:if="${address != null}" th:text="${address}">Address</span><br th:if="${address != null}"/>CIF <span th:text="${customer.cifNo()}">CIF</span></p>
 <h1>Sanction letter</h1>
 <p>Ref: <b th:text="${terms.sanctionNo()}">SAN</b> · Application <span th:text="${app.applicationNo()}">APP</span></p>
 <p>We are pleased to inform you that your application for a <b th:text="${product.name()}">product</b> has been sanctioned on the following terms:</p>

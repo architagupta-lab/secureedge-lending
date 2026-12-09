@@ -97,3 +97,24 @@ select u.id, r.id from sec_user u join sec_role r on (u.username, r.code) in (
   ('ops','OPERATIONS'), ('accounts','ACCOUNTS'),
   ('agent1','COLLECTION_AGENT'), ('agent2','COLLECTION_AGENT'), ('cmgr','COLLECTION_MANAGER'))
 on conflict do nothing;
+
+-- Task 38 demo master rows (DEV ONLY - production loads the India Post pincode file and the RBI IFSC file).
+insert into mst_pincode (pincode, city, district, state_code, state_name) values
+ ('800001', 'Patna',     'Patna',       'BR', 'Bihar'),
+ ('800013', 'Patna',     'Patna',       'BR', 'Bihar'),
+ ('823001', 'Gaya',      'Gaya',        'BR', 'Bihar'),
+ ('842001', 'Muzaffarpur', 'Muzaffarpur', 'BR', 'Bihar'),
+ ('110001', 'New Delhi', 'New Delhi',   'DL', 'Delhi'),
+ ('400001', 'Mumbai',    'Mumbai',      'MH', 'Maharashtra')
+on conflict do nothing;
+insert into mst_ifsc (ifsc, bank_code, bank_name, branch_name, city, district, state_name) values
+ ('SEDG0000001', 'SEDG', 'SecureEdge Demo Bank', 'Head Office, Patna',    'Patna',     'Patna',     'Bihar'),
+ ('SEDG0000101', 'SEDG', 'SecureEdge Demo Bank', 'Patna Main Branch',     'Patna',     'Patna',     'Bihar'),
+ ('SEDG0000102', 'SEDG', 'SecureEdge Demo Bank', 'Patna Boring Road',     'Patna',     'Patna',     'Bihar'),
+ ('SEDG0000103', 'SEDG', 'SecureEdge Demo Bank', 'Gaya Branch',           'Gaya',      'Gaya',      'Bihar'),
+ ('SEDG0000123', 'SEDG', 'SecureEdge Demo Bank', 'Test Branch',           'Patna',     'Patna',     'Bihar'),
+ ('SEDG0000201', 'SEDG', 'SecureEdge Demo Bank', 'Delhi Connaught Place', 'New Delhi', 'New Delhi', 'Delhi'),
+ ('SBIN0001234', 'SBIN', 'State Bank of India',  'Patna Main',            'Patna',     'Patna',     'Bihar'),
+ ('SBIN0000001', 'SBIN', 'State Bank of India',  'Kolkata Main',          'Kolkata',   'Kolkata',   'West Bengal'),
+ ('HDFC0000001', 'HDFC', 'HDFC Bank',            'Mumbai Sandoz House',   'Mumbai',    'Mumbai',    'Maharashtra')
+on conflict do nothing;

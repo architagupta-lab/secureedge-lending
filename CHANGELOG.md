@@ -2,6 +2,21 @@
 
 ## Unreleased
 ### Added
+- Task 38 - pincode / IFSC masters, customer addresses, remaining unique numbers (JPA entities throughout):
+  - `mst_pincode` (city, district, state, serviceable, negative area) with lookup / search for staff and admin
+    maintenance (`ADMIN_MASTERS:MANAGE`). The negative-area flag changes only through `mst_pincode_change`: one admin
+    requests, a different admin approves or rejects (own maker-checker - the workflow module already depends on masters).
+  - `mst_ifsc` (RBI IFSC directory) with lookup / search and admin maintenance. Penny drop, the IFSC KYC check and
+    branch setup now require an active IFSC from the master (`secureedge.masters.ifsc-validation=FORMAT` relaxes this to
+    a format check until the RBI file is loaded).
+  - `cus_address` (CURRENT / PERMANENT / OFFICE, street lines encrypted, city / state from the pincode master, one
+    communication address): `GET/PUT /api/v1/customers/{id}/addresses[/{type}]`, `POST .../{type}/communication`
+    (`CUSTOMER:ADDRESS_UPDATE`, permission 160). The application's `primaryApplicant.address` (and co-applicant address)
+    is saved as the CURRENT address; submit requires one (LOS-114); negative-area / non-serviceable pincodes are turned
+    away (LOS-115 / LOS-116). Addresses are locked between sanction and disbursal (ADDR-104). The borrower's address is
+    printed on the sanction letter, KFS (English and Hindi), agreement, DP note and NOC.
+  - Unique indexes: customer CKYC number and CBS CIF, staff e-mail, loan CBS account and UMRN, successful disbursal /
+    refund UTR. Dev seed has a few demo pincode / IFSC rows only.
 - Task 37 - role task queue and one central maker-checker check:
   - `GET /api/v1/tasks/queue?role=&assigned=ALL|UNASSIGNED|MINE`: open tasks of a role (own roles; a supervisor with
     `TASK:VIEW_ALL` can see any role), inside the data scope and approver level. `POST /tasks/{id}/claim` is atomic (one

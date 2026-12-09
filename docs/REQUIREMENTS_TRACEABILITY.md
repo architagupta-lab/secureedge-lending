@@ -160,7 +160,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 
 | ID | Requirement | Status | Evidence / gap |
 |---|---|---|---|
-| 8.1a | sec_*, mst_branch, mst_reason_code, mst_holiday, mst_pincode, mst_ifsc | Partial | mst_holiday added (0.7); mst_pincode, mst_ifsc not created |
+| 8.1a | sec_*, mst_branch, mst_reason_code, mst_holiday, mst_pincode, mst_ifsc | Done | mst_holiday added (0.7); mst_pincode, mst_ifsc, cus_address added (task 38) |
 | 8.1b | cfg_loan_product (versioned) | Done | |
 | 8.1c | cfg_product_charge | Partial | processing fee, penal and bounce charges (0.8); foreclosure / part-prepayment / document charges pending |
 | 8.1d | cfg_document_checklist | Done | |
