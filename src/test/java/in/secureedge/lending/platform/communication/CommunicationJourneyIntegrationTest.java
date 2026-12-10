@@ -59,7 +59,7 @@ class CommunicationJourneyIntegrationTest extends PostgresIntegrationTest {
 
     private static final String JSON = MediaType.APPLICATION_JSON_VALUE;
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
-    private static final String MOBILE = "9812340000";
+    private static final String MOBILE = "9812340007";
 
     static class MutableClock extends Clock {
         private Instant now = Instant.now();

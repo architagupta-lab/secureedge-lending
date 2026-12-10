@@ -117,30 +117,6 @@ class VerifyEdgeHttpAdapterTest {
     }
 
     @Test
-    void mapsChequeOcrAndKeepsTheImageOutOfTheLog() {
-        responder.set(n -> 200);
-        body.set("{\"status\":\"SUCCESS\",\"accountNumber\":\"50100099995678\",\"ifsc\":\"sbin0001234\","
-                + "\"accountHolderName\":\"ASHA VERMA\",\"chequeNumber\":\"000123\",\"txnId\":\"OCR-1\"}");
-        byte[] image = "IMAGE-BYTES-ZZZ".getBytes(StandardCharsets.UTF_8);
-        var r = adapter.ocrCheque(image, "image/jpeg", "Asha Verma", "REF-OCR");
-        assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
-        assertThat(r.accountNumber()).isEqualTo("50100099995678");
-        assertThat(r.ifsc()).isEqualTo("SBIN0001234");
-        assertThat(r.accountHolderName()).isEqualTo("ASHA VERMA");
-        assertThat(r.chequeNumber()).isEqualTo("000123");
-        assertThat(r.vendorRef()).isEqualTo("OCR-1");
-        assertThat(r.readable()).isTrue();
-        ArgumentCaptor<String> request = ArgumentCaptor.forClass(String.class);
-        verify(callLog).log(any(), eq("/cheque/ocr"), any(), anyInt(), request.capture(), any(), any(), any(), any(), anyLong());
-        assertThat(request.getValue()).contains("<15 bytes>").doesNotContain("SU1BR0U");
-        // a VERIFIED read without a usable account is not a pass
-        body.set("{\"status\":\"SUCCESS\",\"accountHolderName\":\"ASHA VERMA\"}");
-        var partial = adapter.ocrCheque(image, "image/jpeg", "Asha Verma", "REF-OCR2");
-        assertThat(partial.readable()).isFalse();
-        assertThat(partial.toCheckResult().status()).isEqualTo(VerificationStatus.ERROR);
-    }
-
-    @Test
     void panPlusDownFallsBackToUti() {
         on(VerifyEdgeHttpAdapter.PAN_PLUS, new Answer(502, "{\"status\":\"ERR\",\"message\":\"upstream\"}"));
         on(VerifyEdgeHttpAdapter.UTI_PAN, ok("""
@@ -261,6 +237,60 @@ class VerifyEdgeHttpAdapterTest {
         assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
         assertThat(r.nameReturned()).isEqualTo("INDUSIND BANK - VIBHUTI KHAND");
         assertThat(requests.get(0)).startsWith("/execute/ifsc-lookup ").contains("\"ifsc\":\"INDB0006628\"");
+    }
+
+    // ------------------------------------------------------------------ cheque OCR
+
+    @Test
+    void chequeOcrUploadsTheImageAndReadsTheDocumentedResponse() {
+        on(VerifyEdgeHttpAdapter.CHEQUE_OCR, ok("""
+                {"status":"TXN","message":"OCR data fetched successfully","transaction_id":"OCR-1",
+                 "data":{"cheque_number":"000123","account_number":"12345678901234","ifsc":"hdfc0001234",
+                         "micr_code":"110240002","bank_name":"HDFC Bank","payee_name":"Rahul Kumar Sharma"}}"""));
+        byte[] image = "IMAGE-BYTES-ZZZ".getBytes(StandardCharsets.UTF_8);
+        var r = adapter.ocrCheque(image, "image/jpeg", "Rahul", "REF-OCR");
+        assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(r.accountNumber()).isEqualTo("12345678901234");
+        assertThat(r.ifsc()).isEqualTo("HDFC0001234");
+        assertThat(r.accountHolderName()).isEqualTo("Rahul Kumar Sharma");
+        assertThat(r.chequeNumber()).isEqualTo("000123");
+        assertThat(r.vendorRef()).isEqualTo("OCR-1");
+        assertThat(r.readable()).isTrue();
+        assertThat(requests.get(0)).startsWith("/execute/document-ocr/cheque ")
+                .contains("name=\"cheque_image\"").contains("filename=\"cheque.jpeg\"").contains("IMAGE-BYTES-ZZZ");
+        assertThat(headers.get(0)).isEqualTo("client_test|secret_test");
+        ArgumentCaptor<String> req = ArgumentCaptor.forClass(String.class);
+        verify(callLog).log(eq("VERIFYEDGE"), eq(VerifyEdgeHttpAdapter.CHEQUE_OCR), eq("REF-OCR"), anyInt(), req.capture(), any(), any(),
+                any(), any(), anyLong());
+        assertThat(req.getValue()).contains("<15 bytes>").doesNotContain("IMAGE-BYTES");
+    }
+
+    @Test
+    void chequeOcrReadsTheLiveResponseShapeAndAPartialReadIsNotAPass() {
+        on(VerifyEdgeHttpAdapter.CHEQUE_OCR,
+                ok("""
+                {"status":"TXN","message":"Success","data":{"document_type":"cheque","bank_name":"Indusind Bank",
+                 "ifsc_code":"INDB0000563","account_number":"100286071746","account_holder":null,"cheque_number":"199366"}}"""),
+                ok("{\"status\":\"TXN\",\"data\":{\"bank_name\":\"X\",\"ifsc_code\":\"INDB0000563\"}}"));
+        var live = adapter.ocrCheque(new byte[] {1, 2, 3}, "image/png", null, "REF-OCR2");
+        assertThat(live.status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(live.ifsc()).isEqualTo("INDB0000563");
+        assertThat(live.accountNumber()).isEqualTo("100286071746");
+        assertThat(live.accountHolderName()).isNull();
+        assertThat(live.readable()).isTrue();
+        var partial = adapter.ocrCheque(new byte[] {1, 2, 3}, "image/png", null, "REF-OCR3");
+        assertThat(partial.readable()).isFalse();
+        assertThat(partial.toCheckResult().status()).isEqualTo(VerificationStatus.ERROR);
+    }
+
+    @Test
+    void chequeOcrDoesNotSendAPdfOrAFileOver5Mb() {
+        var pdf = adapter.ocrCheque("%PDF-1.4".getBytes(StandardCharsets.US_ASCII), "application/pdf", null, "REF-OCR4");
+        assertThat(pdf.status()).isEqualTo(VerificationStatus.ERROR);
+        assertThat(pdf.message()).contains("JPG, PNG or WEBP");
+        var big = adapter.ocrCheque(new byte[VerifyEdgeHttpAdapter.OCR_MAX_BYTES + 1], "image/jpeg", null, "REF-OCR5");
+        assertThat(big.status()).isEqualTo(VerificationStatus.ERROR);
+        assertThat(calls(VerifyEdgeHttpAdapter.CHEQUE_OCR)).isZero(); // nothing billed
     }
 
     // ------------------------------------------------------------------ errors

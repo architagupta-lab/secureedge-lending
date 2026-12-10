@@ -58,10 +58,12 @@ public class DelegationAdminJdbcRepository {
     }
 
     public int countRole(String roleCode) {
-        return jdbc.queryForObject("select count(*) from sec_role where code = ?", Integer.class, roleCode);
+        Integer n = jdbc.queryForObject("select count(*) from sec_role where code = ?", Integer.class, roleCode);
+        return n == null ? 0 : n;
     }
 
     public int countProduct(String productCode) {
-        return jdbc.queryForObject("select count(*) from cfg_loan_product where code = ?", Integer.class, productCode);
+        Integer n = jdbc.queryForObject("select count(*) from cfg_loan_product where code = ?", Integer.class, productCode);
+        return n == null ? 0 : n;
     }
 }

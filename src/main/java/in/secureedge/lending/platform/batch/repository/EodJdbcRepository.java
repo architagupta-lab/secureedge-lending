@@ -68,10 +68,11 @@ public class EodJdbcRepository {
 
     /** Completed runs of a job for business dates in [from, to): none means the job missed that month-end. */
     public long countCompletedRuns(String jobName, LocalDate fromInclusive, LocalDate toExclusive) {
-        return jdbc.queryForObject("""
+        Long n = jdbc.queryForObject("""
                 select count(*) from bat_job_run where job_name = ? and business_date >= ? and business_date < ?
                 and status like 'COMPLETED%'""", Long.class, jobName, java.sql.Date.valueOf(fromInclusive),
                 java.sql.Date.valueOf(toExclusive));
+        return n == null ? 0 : n;
     }
 
     public Boolean isHoliday(LocalDate holidayDate) {

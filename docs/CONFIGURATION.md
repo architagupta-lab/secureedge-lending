@@ -22,7 +22,11 @@ Profiles: `local` (default; dev keys, seed data, Swagger) · `dev` (seed data, S
 | `DOCUMENT_STORAGE_DIR` | prod | `./data/documents` (image: `/var/lib/secureedge/documents`) | encrypted document files — back up with the DB |
 | `BUREAU_MODE` | – | `mock` (prod: `none`) | `none` = every pull returns ERROR until a real bureau adapter exists (bank decision) |
 | `BUREAU_VALIDITY_DAYS` | – | 30 | a report younger than this is reused instead of pulled again |
-| `SMS_MODE` / `ESIGN_MODE` / `MANDATE_MODE` | – | `mock` | real provider adapters are added per bank (DLT SMS, eSign ASP, sponsor-bank e-NACH) |
+| `SMS_MODE` | – | `mock` | `http` = real SMS through msg24x7 (see docs/integrations/SMS.md) |
+| `SMS_CLIENT_ID` / `SMS_API_KEY` | when `SMS_MODE=http` | – | msg24x7 Developer API page; never commit |
+| `SMS_SENDER_ID` / `SMS_ENTITY_ID` | when `SMS_MODE=http` | `SECFTD` / – | DLT header and Principal Entity Id |
+| `GRIEVANCE_OFFICER` / `GRIEVANCE_PHONE` / `GRIEVANCE_EMAIL` in SMS | – | – | each at most 30 characters (one DLT variable each) |
+| `ESIGN_MODE` / `MANDATE_MODE` | – | `mock` | real provider adapters are added per bank (eSign ASP, sponsor-bank e-NACH) |
 | `ESIGN_CALLBACK_SECRET` | uat, prod | dev value | shared HMAC secret for eSign callbacks |
 | `BANK_NAME`, `BANK_ADDRESS`, `GRIEVANCE_OFFICER`, `GRIEVANCE_PHONE`, `GRIEVANCE_EMAIL` | uat, prod | placeholders | printed on KFS / letters (mandatory per RBI) |
 | `CBS_MODE` | – | `mock` | real CBS adapter per bank (decision 15.3b) |

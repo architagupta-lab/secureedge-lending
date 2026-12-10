@@ -9,7 +9,7 @@ rows, changed on **Administration → Communication** (permission `COMMUNICATION
 | When | Channel(s) | Notes |
 |---|---|---|
 | Disbursal day | SMS `LOAN_DISBURSED` (any time), WhatsApp `WELCOME_LOAN`, e-mail `WELCOME_LOAN` with the KFS copy attached | transactional - not capped, not paused |
-| Due − 7 | WhatsApp `EMI_REMINDER` → SMS fallback when not opted in | text says "will be auto-debited - keep sufficient balance" for NACH / UPI AutoPay loans |
+| Due − 7 | WhatsApp `EMI_REMINDER` → SMS fallback when not opted in | text says "will be auto-debited" for NACH / UPI AutoPay loans, "is payable at branch or online" otherwise |
 | Due − 3 | WhatsApp + e-mail `EMI_REMINDER_LINK` (UPI link); voice bot `EMI_REMINDER_CALL` if **high bounce-risk** | |
 | Due − 1 | SMS `EMI_DUE_TOMORROW` + push, high bounce-risk only | |
 | Due day | NACH presentation (EOD #3) | no customer message |

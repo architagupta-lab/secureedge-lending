@@ -126,7 +126,20 @@ secureedge:
     bureau:
       mode: ${BUREAU_MODE:mock}
     sms:
+      # mock = nothing sent (last SMS per mobile at GET /api/v1/dev/sms/last); http = real SMS via msg24x7 (billed)
       mode: ${SMS_MODE:mock}
+      base-url: ${SMS_BASE_URL:https://control.msg24x7.com}
+      # Client Id + API Key from the msg24x7 Developer API page (never commit them)
+      client-id: ${SMS_CLIENT_ID:}
+      api-key: ${SMS_API_KEY:}
+      sender-id: ${SMS_SENDER_ID:SECFTD}          # DLT header
+      entity-id: ${SMS_ENTITY_ID:}                # DLT Principal Entity Id (PE ID)
+      connect-timeout: 5s
+      read-timeout: 15s
+      # delivery reports are polled for 48 h after sending; credits checked hourly, ops e-mail below the threshold
+      delivery-cron: "0 */30 * * * *"
+      balance-cron: "0 5 * * * *"
+      low-balance-alert: ${SMS_LOW_BALANCE_ALERT:1000}
     esign:
       mode: ${ESIGN_MODE:mock}
       callback-secret: ${ESIGN_CALLBACK_SECRET:dev-esign-callback-secret}
