@@ -134,7 +134,7 @@ class CollectionsCaseIntegrationTest extends PostgresIntegrationTest {
         mvc.perform(get(base).header("Authorization", other)).andExpect(status().isNotFound());
         mvc.perform(get("/api/v1/lms/loan-accounts/" + loanId).header("Authorization", mine)).andExpect(status().isForbidden());
         JsonNode view = j.body(mvc.perform(get(base).header("Authorization", mine)).andExpect(status().isOk()));
-        assertThat(view.at("/data/borrowerMobile").asText()).isEqualTo("9812340000");
+        assertThat(view.at("/data/borrowerMobile").asText()).isEqualTo("9812340007");
         assertThat(jdbc.queryForObject("select count(*) from aud_audit_log where entity_type='LMS_COLLECTION' and entity_id=? and action='CONTACT_VIEWED'",
                 Long.class, caseId)).isPositive();
 
@@ -160,7 +160,7 @@ class CollectionsCaseIntegrationTest extends PostgresIntegrationTest {
         clock.setIstHour(10);
         assertThat(j.body(mvc.perform(post("/api/v1/lms/collections/reminders/dispatch").header("Authorization", cmgr))).at("/data/sent").asInt()).isPositive();
         // recovery SMS now come from the journey (Blueprint 16.4) and carry the grievance officer (16.5)
-        assertThat(sms.lastMessage("9812340000")).contains("overdue").contains("Grievance");
+        assertThat(sms.lastMessage("9812340007")).contains("overdue").contains("Grievance");
 
         // promise not kept -> BROKEN; manager reassigns; 31-60 stays with tele-calling + bot, field visit from DPD 61 (Blueprint 16.4)
         for (int i = 0; i < 3; i++) {

@@ -143,7 +143,7 @@ class ServicingIntegrationTest extends PostgresIntegrationTest {
         assertThat(jdbc.queryForObject("select count(*) from int_api_log where system='MANDATE_MOCK' and endpoint='cancel'", Long.class)).isPositive();
         String tasks = j.body(mvc.perform(get("/api/v1/tasks/my").header("Authorization", ops))).toString();
         assertThat(tasks).contains("DOCUMENT_RELEASE").contains("EXCESS_REFUND");
-        assertThat(sms.lastMessage("9812340000")).contains("is closed");
+        assertThat(sms.lastMessage("9812340007")).contains("is closed");
 
         // excess refund to the verified account via CBS outbox (idempotent)
         mvc.perform(post(base + "/refunds").header("Authorization", ops).header("Idempotency-Key", "RFD-" + appId))

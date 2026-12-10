@@ -75,8 +75,9 @@ public class RecomputeJdbcRepository {
 
     /** Restructure / reschedule / ROI reset / due-date change effective on or after the date (schedule no longer comparable). */
     public int modificationsOnOrAfter(Long loanId, LocalDate from) {
-        return jdbc.queryForObject("select count(*) from lms_modification where loan_account_id = ? and effective_date >= ?",
+        Integer n = jdbc.queryForObject("select count(*) from lms_modification where loan_account_id = ? and effective_date >= ?",
                 Integer.class, loanId, from);
+        return n == null ? 0 : n;
     }
 
     /** Month-end accrual GL already posted for dates on or after {@code from} (a recomputed accrual needs a GL true-up). */

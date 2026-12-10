@@ -84,7 +84,7 @@ class DocumentationToDisbursalReadyIntegrationTest extends PostgresIntegrationTe
         mvc.perform(post(base + "/kfs/otp").header("Authorization", j.maker)).andExpect(jsonPath("$.code").value("DOCN-102"));
         mvc.perform(post(base + "/kfs/shown").header("Authorization", j.maker)).andExpect(status().isOk());
         mvc.perform(post(base + "/kfs/otp").header("Authorization", j.maker)).andExpect(status().isOk());
-        Matcher m = Pattern.compile("is (\\d{6})").matcher(sms.lastMessage("9812340000"));
+        Matcher m = Pattern.compile("is (\\d{6})").matcher(sms.lastMessage("9812340007"));
         assertThat(m.find()).isTrue();
         String otp = m.group(1);
         String wrong = otp.equals("000000") ? "111111" : "000000";

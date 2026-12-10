@@ -53,7 +53,7 @@ public class LosJourney {
         String body = """
                 {"channel":"BRANCH","productCode":"%s","branchCode":"PAT001","requestedAmount":%s,"tenureMonths":%d,
                  "purpose":"PERSONAL_OTHER","primaryApplicant":{"name":"Test Borrower","dob":"%s","pan":"%s",
-                 "mobile":"9812340000","employmentType":"SALARIED","monthlyIncome":%s,
+                 "mobile":"9812340007","employmentType":"SALARIED","monthlyIncome":%s,
                  "address":{"line1":"12 Gandhi Maidan Road","pincode":"800001"}}}"""
                 .formatted(a.product(), a.amount(), a.tenure(), a.dob(), pan, a.income());
         return body(mvc.perform(post("/api/v1/los/applications").header("Authorization", maker)
@@ -165,7 +165,7 @@ public class LosJourney {
         }
         mvc.perform(post(base + "/kfs/shown").header("Authorization", maker));
         mvc.perform(post(base + "/kfs/otp").header("Authorization", maker));
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("is (\\d{6})").matcher(sms.lastMessage("9812340000"));
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("is (\\d{6})").matcher(sms.lastMessage("9812340007"));
         if (!m.find()) {
             throw new IllegalStateException("no OTP");
         }

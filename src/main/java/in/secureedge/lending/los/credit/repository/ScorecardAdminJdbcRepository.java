@@ -68,7 +68,8 @@ public class ScorecardAdminJdbcRepository {
     /** Takes a lock per code so two approvals of the same code cannot pick the same version, then returns the highest version. */
     public int lockAndMaxVersion(String code) {
         jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", "cfg_scorecard:" + code);
-        return jdbc.queryForObject("select coalesce(max(version), 0) from cfg_scorecard where code = ?", Integer.class, code);
+        Integer v = jdbc.queryForObject("select coalesce(max(version), 0) from cfg_scorecard where code = ?", Integer.class, code);
+        return v == null ? 0 : v;
     }
 
     /** The latest start date among versions of this code in the same scope (product or default), if any. */
@@ -80,13 +81,15 @@ public class ScorecardAdminJdbcRepository {
 
     /** Active default scorecards other than {@code excludeId} that already apply on {@code onDate}. */
     public int countOtherCurrentDefaults(Long excludeId, LocalDate onDate) {
-        return jdbc.queryForObject("""
+        Integer n = jdbc.queryForObject("""
                 select count(*) from cfg_scorecard where active and product_code is null and effective_from <= ? and id <> ?""",
                 Integer.class, java.sql.Date.valueOf(onDate), excludeId);
+        return n == null ? 0 : n;
     }
 
     public int countProduct(String productCode) {
-        return jdbc.queryForObject("select count(*) from cfg_loan_product where code = ?", Integer.class, productCode);
+        Integer n = jdbc.queryForObject("select count(*) from cfg_loan_product where code = ?", Integer.class, productCode);
+        return n == null ? 0 : n;
     }
 
     public Long insertScorecard(String code, int version, String productCode, LocalDate effectiveFrom, String description) {
