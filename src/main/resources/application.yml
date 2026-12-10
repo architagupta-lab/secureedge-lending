@@ -3,6 +3,15 @@
 spring:
   application:
     name: secureedge-lending
+  # SMTP client settings for EMAIL_MODE=smtp. host/port/username/password come from the environment
+  # (SPRING_MAIL_HOST, SPRING_MAIL_PORT, SPRING_MAIL_USERNAME, SPRING_MAIL_PASSWORD) or config/application-local.yml.
+  mail:
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   profiles:
     default: local
   datasource:
@@ -63,6 +72,9 @@ management:
       probes:
         enabled: true
       show-details: never
+  health:
+    mail:
+      enabled: false   # an SMTP outage must not mark the whole app DOWN; failed mails are retried and logged
 
 springdoc:
   swagger-ui:
@@ -93,7 +105,9 @@ secureedge:
     verify-edge:
       # mock = deterministic stand-in (see MockVerifyEdgeAdapter); http = real Verify Edge
       mode: ${VERIFY_EDGE_MODE:mock}
+      # https://verify.secureedge.in/api/v1/platform; client-id + x-api-key from the Verify Edge dashboard (never commit them)
       base-url: ${VERIFY_EDGE_BASE_URL:}
+      client-id: ${VERIFY_EDGE_CLIENT_ID:}
       api-key: ${VERIFY_EDGE_API_KEY:}
       connect-timeout: 5s
       read-timeout: 30s
@@ -112,7 +126,9 @@ secureedge:
     nach:
       mode: ${NACH_MODE:mock}
     email:
-      mode: ${EMAIL_MODE:mock}      # sponsor bank adapter per bank
+      mode: ${EMAIL_MODE:mock}      # mock | smtp (SMTP server from spring.mail.*: SPRING_MAIL_HOST/PORT/USERNAME/PASSWORD)
+      from: ${EMAIL_FROM:}          # sender address; empty = spring.mail.username (Gmail sends only from its own account)
+      from-name: ${EMAIL_FROM_NAME:SecureEdge Lending}
     whatsapp:                       # WhatsApp Business API through the bank's BSP (Blueprint 16.4)
       mode: ${WHATSAPP_MODE:mock}
       callback-secret: ${WHATSAPP_CALLBACK_SECRET:dev-whatsapp-callback-secret}

@@ -26,7 +26,8 @@ public class BranchAdminService {
     private final BranchRepository branches;
     private final AuditApi audit;
 
-    public record BranchCommand(String code, String name, String ifsc, String type, String parentCode, boolean active) {
+    /** active: null (left out of the request) keeps the branch's current value on update. */
+    public record BranchCommand(String code, String name, String ifsc, String type, String parentCode, Boolean active) {
     }
 
     @Transactional(readOnly = true)
@@ -57,7 +58,7 @@ public class BranchAdminService {
             throw new BusinessException("MST-103", "A branch cannot be its own parent");
         }
         BranchDto before = toDto(b);
-        b.update(c.name(), c.ifsc(), parentId, c.active());
+        b.update(c.name(), c.ifsc(), parentId, c.active() != null ? c.active() : b.isActive());
         BranchDto after = toDto(b);
         audit.record("MST_BRANCH", b.getId(), "UPDATE", before, after);
         return after;
@@ -80,6 +81,6 @@ public class BranchAdminService {
     }
 
     private static BranchDto toDto(Branch b) {
-        return new BranchDto(b.getId(), b.getCode(), b.getName(), b.getIfsc(), b.getType(), b.getParentId());
+        return new BranchDto(b.getId(), b.getCode(), b.getName(), b.getIfsc(), b.getType(), b.getParentId(), b.isActive());
     }
 }

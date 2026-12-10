@@ -45,6 +45,18 @@ class AdminConfigIntegrationTest extends PostgresIntegrationTest {
         JsonNode created = j.body(send(post("/api/v1/admin/products"), ok).andExpect(status().isCreated()));
         long id = created.at("/data/id").asLong();
         assertThat(created.at("/data/cardRate").decimalValue()).isEqualByComparingTo("11.25");
+        // the list carries benchmark + spread, so an edit form can send them back unchanged
+        JsonNode all = j.body(mvc.perform(get("/api/v1/admin/products").header("Authorization", admin)));
+        JsonNode home = null;
+        for (JsonNode p : all.at("/data")) {
+            if ("HL_STANDARD".equals(p.path("code").asText())) {
+                home = p;
+            }
+        }
+        assertThat(home).isNotNull();
+        assertThat(home.path("benchmark").asText()).isEqualTo("REPO");
+        assertThat(home.path("spread").decimalValue()).isEqualByComparingTo("2.75");
+        assertThat(created.at("/data/benchmark").isNull() || created.at("/data/benchmark").isMissingNode()).isTrue();
 
         expect(post("/api/v1/admin/products"), ok, "PRD-101"); // same code + start date
         expect(post("/api/v1/admin/products"), product(code + "X", "900000", "500000", 12, 60, "FIXED", "11", "NEAREST_RUPEE", "2027-01-01", null, false,
@@ -87,6 +99,15 @@ class AdminConfigIntegrationTest extends PostgresIntegrationTest {
         expect(put("/api/v1/admin/branches/" + roId), branch(ro, "RO", ro, null), "MST-106");
         send(put("/api/v1/admin/branches/" + roId), branch(ro, "RO", "HO001", null).replace("Test region", "Renamed region"))
                 .andExpect(status().isOk());
+        // the list returns "active"; an edit that leaves "active" out keeps the current value instead of deactivating
+        String renamed = branch(ro, "RO", "HO001", null).replace("Test region", "Renamed region");
+        String noActive = renamed.replace(",\"active\":true", "");
+        assertThat(j.body(mvc.perform(get("/api/v1/admin/branches").header("Authorization", admin))).at("/data").toString())
+                .contains("\"code\":\"" + ro + "\"").contains("\"active\":true");
+        assertThat(j.body(send(put("/api/v1/admin/branches/" + roId), noActive).andExpect(status().isOk())).at("/data/active").asBoolean()).isTrue();
+        send(put("/api/v1/admin/branches/" + roId), renamed.replace("\"active\":true", "\"active\":false")).andExpect(status().isOk());
+        assertThat(j.body(send(put("/api/v1/admin/branches/" + roId), noActive).andExpect(status().isOk())).at("/data/active").asBoolean()).isFalse();
+        send(put("/api/v1/admin/branches/" + roId), renamed).andExpect(status().isOk());
         send(post("/api/v1/admin/branches"), branch("BR-V" + sfx, "BRANCH", ro, "bad-ifsc")).andExpect(status().isBadRequest());
 
         String maker = j.login("maker");
