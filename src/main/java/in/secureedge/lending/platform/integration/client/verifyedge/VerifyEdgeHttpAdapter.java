@@ -93,8 +93,35 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
         return call(HttpMethod.GET, "/ifsc/" + ifsc, null, ref, null);
     }
 
+    @Override
+    public ChequeOcrResult ocrCheque(byte[] image, String contentType, String nameHint, String ref) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("image", java.util.Base64.getEncoder().encodeToString(image));
+        body.put("contentType", contentType);
+        body.put("referenceId", ref);
+        // the image is not written to int_api_log: only its size
+        String logged = "{\"image\":\"<" + image.length + " bytes>\",\"contentType\":\"" + contentType + "\"}";
+        Exec e = exec(HttpMethod.POST, "/cheque/ocr", body, logged, ref, "accountHolderName");
+        JsonNode n = e.node();
+        CheckResult r = e.result();
+        return new ChequeOcrResult(r.status(), n == null ? null : textOrNull(n, "accountNumber"),
+                n == null ? null : upper(textOrNull(n, "ifsc")), r.nameReturned(), n == null ? null : textOrNull(n, "chequeNumber"),
+                r.vendorRef(), r.apiLogId(), r.message());
+    }
+
+    private static String upper(String v) {
+        return v == null ? null : v.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
     private CheckResult call(HttpMethod method, String path, Object body, String ref, String nameField) {
-        String maskedRequest = body == null ? null : PayloadMasker.mask(write(body));
+        return exec(method, path, body, body == null ? null : PayloadMasker.mask(write(body)), ref, nameField).result();
+    }
+
+    /** The mapped result and the raw response (null when there is none), for calls that return more than a name. */
+    private record Exec(CheckResult result, JsonNode node) {
+    }
+
+    private Exec exec(HttpMethod method, String path, Object body, String maskedRequest, String ref, String nameField) {
         int attempts = props.retries() + 1;
         CheckResult last = null;
         for (int attempt = 1; attempt <= attempts; attempt++) {
@@ -110,8 +137,8 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
                 CheckResult mapped = map(node, nameField);
                 Long logId = callLog.log(SYSTEM, path, ref, attempt, maskedRequest, PayloadMasker.mask(raw), 200,
                         mapped.status().name(), mapped.message(), ms);
-                return new CheckResult(mapped.status(), mapped.nameReturned(), mapped.vendorRef(), logId,
-                        mapped.message());
+                return new Exec(new CheckResult(mapped.status(), mapped.nameReturned(), mapped.vendorRef(), logId,
+                        mapped.message()), node);
             } catch (HttpClientErrorException e) {
                 // 4xx: the vendor answered definitively (bad input / not found). No retry.
                 long ms = elapsed(start);
@@ -120,7 +147,7 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
                 Long logId = callLog.log(SYSTEM, path, ref, attempt, maskedRequest,
                         PayloadMasker.mask(e.getResponseBodyAsString()), e.getStatusCode().value(), status.name(),
                         e.getStatusText(), ms);
-                return new CheckResult(status, null, null, logId, "Rejected by Verify Edge: " + e.getStatusText());
+                return new Exec(new CheckResult(status, null, null, logId, "Rejected by Verify Edge: " + e.getStatusText()), null);
             } catch (Exception e) {
                 long ms = elapsed(start);
                 Integer http = e instanceof org.springframework.web.client.HttpServerErrorException se
@@ -133,7 +160,7 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
                 sleep(props.retryBackoff().toMillis() * attempt);
             }
         }
-        return last;
+        return new Exec(last, null);
     }
 
     /** ASSUMED response: {"status":"VALID|NOT_FOUND|INVALID","<nameField>":"...","txnId":"..."} (+bank/branch for IFSC). */

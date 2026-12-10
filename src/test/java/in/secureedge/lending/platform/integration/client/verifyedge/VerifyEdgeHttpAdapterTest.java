@@ -84,6 +84,30 @@ class VerifyEdgeHttpAdapterTest {
     }
 
     @Test
+    void mapsChequeOcrAndKeepsTheImageOutOfTheLog() {
+        responder.set(n -> 200);
+        body.set("{\"status\":\"SUCCESS\",\"accountNumber\":\"50100099995678\",\"ifsc\":\"sbin0001234\","
+                + "\"accountHolderName\":\"ASHA VERMA\",\"chequeNumber\":\"000123\",\"txnId\":\"OCR-1\"}");
+        byte[] image = "IMAGE-BYTES-ZZZ".getBytes(StandardCharsets.UTF_8);
+        var r = adapter.ocrCheque(image, "image/jpeg", "Asha Verma", "REF-OCR");
+        assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(r.accountNumber()).isEqualTo("50100099995678");
+        assertThat(r.ifsc()).isEqualTo("SBIN0001234");
+        assertThat(r.accountHolderName()).isEqualTo("ASHA VERMA");
+        assertThat(r.chequeNumber()).isEqualTo("000123");
+        assertThat(r.vendorRef()).isEqualTo("OCR-1");
+        assertThat(r.readable()).isTrue();
+        ArgumentCaptor<String> request = ArgumentCaptor.forClass(String.class);
+        verify(callLog).log(any(), eq("/cheque/ocr"), any(), anyInt(), request.capture(), any(), any(), any(), any(), anyLong());
+        assertThat(request.getValue()).contains("<15 bytes>").doesNotContain("SU1BR0U");
+        // a VERIFIED read without a usable account is not a pass
+        body.set("{\"status\":\"SUCCESS\",\"accountHolderName\":\"ASHA VERMA\"}");
+        var partial = adapter.ocrCheque(image, "image/jpeg", "Asha Verma", "REF-OCR2");
+        assertThat(partial.readable()).isFalse();
+        assertThat(partial.toCheckResult().status()).isEqualTo(VerificationStatus.ERROR);
+    }
+
+    @Test
     void retriesOn5xxThenSucceeds() {
         responder.set(n -> n < 3 ? 503 : 200);
         body.set("{\"status\":\"VALID\",\"accountHolderName\":\"RAVI KUMAR\"}");

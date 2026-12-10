@@ -2,6 +2,17 @@
 
 ## Unreleased
 ### Added
+- Task 41 - Cheque OCR and FRMS screening (Blueprint 4.1, 11), on mocks until the vendor APIs are confirmed:
+  - Cheque OCR: `IdentityVerificationPort.ocrCheque` (Verify Edge; the HTTP path `/cheque/ocr` and field names are ASSUMED like the
+    rest of that contract) with mock and HTTP adapters. New check `CHEQUE_OCR`: `POST /api/v1/los/applications/{id}/kyc/cheque-ocr`
+    (multipart: applicantId + file, JPEG / PNG / PDF, max 5 MB). The image is sent to the vendor and not stored or logged; the account
+    (encrypted) and IFSC read are kept, the holder name is scored like the other checks. A read without a usable account or IFSC goes to review.
+  - FRMS: `FrmsPort` with `MockFrmsAdapter` (mobile ending 0000 hard hit, 1111 alert, 9999 outage) and `UnconfiguredFrmsAdapter`
+    (`secureedge.integration.frms.mode=none`). New check `FRMS`, run automatically after submission (`secureedge.kyc.frms.auto-screen`).
+    CLEAR passes, ALERT goes to an officer, a hard hit fails and cannot be overridden. FRMS giving no answer follows
+    `secureedge.kyc.frms.failure-mode`: `closed` (default) = officer review, `open` = pass, marked "Not screened". An alert or hard hit
+    holds KYC completion even though FRMS is not a required check (add it to `cfg_kyc_requirement` to require a clear screening).
+  - Migration `V202612191100` (`CHEQUE_OCR`, `FRMS` allowed in `los_kyc_verification`). Error codes KYC-117, KYC-118.
 - Task 40 - CKYC search and download (Central KYC Registry, CERSAI), on a mock until the bank has CERSAI access:
   - `CkycPort` (search by PAN + date of birth, request download OTP, download) with `MockCkycAdapter` (PAN digits 0000 not
     found, 9999 outage, 1111 partial name, 2222 other person, 3333 date of birth differs; download OTP 123456) and

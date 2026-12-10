@@ -106,6 +106,10 @@ secureedge:
       # mock = deterministic stand-in (download OTP 123456); none = not configured (no CERSAI access yet), CKYC goes to
       # officer review (task 40)
       mode: ${CKYC_MODE:mock}
+    frms:
+      # mock = deterministic stand-in (mobile ending 0000 = hard hit, 1111 = alert, 9999 = outage); none = FRMS not connected
+      # yet, every screening gets no answer and follows secureedge.kyc.frms.failure-mode (task 41)
+      mode: ${FRMS_MODE:mock}
     bureau:
       mode: ${BUREAU_MODE:mock}
     sms:
@@ -190,6 +194,9 @@ secureedge:
       auto-search: true   # search CKYC for every applicant right after submission (task 40)
       otp-ttl: 10m        # download OTP lifetime
       max-attempts: 3     # wrong OTPs before the download is locked
+    frms:
+      auto-screen: true            # screen every applicant right after submission (task 41)
+      failure-mode: ${FRMS_FAILURE_MODE:closed}   # FRMS gives no answer: closed = officer review, open = proceed (logged)
 
 logging:
   level:

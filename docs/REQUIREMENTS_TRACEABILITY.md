@@ -60,9 +60,9 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 4.1.1b | Duplicate check (PAN + product + open application) | Done | LOS-104 |
 | 4.1.2 | KYC: PAN, mobile→UPI, penny-drop, IFSC | Done | `los/kyc` |
 | 4.1.2a | Aadhaar OTP / offline XML eKYC | Partial (task 39) | OTP flow + reference token on a mock adapter (`AadhaarPort`); real KUA/ASA adapter pending the licence; offline XML not built |
-| 4.1.2b | CKYC search/download | Not started | needs CERSAI adapter |
+| 4.1.2b | CKYC search/download | Partial (task 40) | port + mock, search and OTP download; real CERSAI adapter pending |
 | 4.1.2c | Penny-less / hybrid account verification | Partial | port method covers both; mock only |
-| 4.1.2d | Cheque OCR | Not started | Verify Edge / AI 16.2 #2 |
+| 4.1.2d | Cheque OCR | Partial (task 41) | `/kyc/cheque-ocr` + CHEQUE_OCR check on the mock; Verify Edge OCR contract unconfirmed |
 | 4.1.2e | Every result in los_kyc_verification with link to raw response | Done | `int_log_id` → `int_api_log` |
 | 4.1.3 | Documents per cfg_document_checklist; upload → virus scan → storage → verify/reject | Done | `los/documents`, `platform/document` |
 | 4.1.3a | DMS storage | Partial | encrypted filesystem behind `DocumentStoragePort`; S3/MinIO/DMS adapter not built |
@@ -230,9 +230,9 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 
 | ID | System | Status | Evidence / gap |
 |---|---|---|---|
-| 11.1 | Verify Edge (PAN, UPI, penny drop, IFSC) | Partial | adapter + mock + tests; real contract unconfirmed; multiple-UPI, cheque OCR not built |
+| 11.1 | Verify Edge (PAN, UPI, penny drop, IFSC) | Partial | adapter + mock + tests; real contract unconfirmed; cheque OCR on the mock (task 41); multiple-UPI not built |
 | 11.2 | Aadhaar eKYC/OTP | Not started | |
-| 11.3 | CKYC | Not started | |
+| 11.3 | CKYC | Partial (task 40) | port + mock; real CERSAI adapter pending |
 | 11.4 | Credit bureau | Partial (0.4) | port + mock + reuse; real adapter + monthly submission file not built |
 | 11.5 | CBS | Partial | port + mock (idempotent on reference) via outbox; real adapter = decision 15.3b |
 | 11.6 | NPCI eNACH / NACH | Partial | registration (0.6), presentation + response ingestion + re-presentation (0.8) through `NachPort` (mock); sponsor-bank file formats pending; late return after a SUCCESS response (reversal + re-presentation) not handled |
@@ -241,7 +241,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 11.9 | eSign ASP | Partial | port + mock ASP, HMAC-verified idempotent callback, expiry; real ASP adapter pending |
 | 11.10 | SMS / Email / WhatsApp | Done (0.19) | SmsPort (DLT), EmailPort with attachments, WhatsAppPort (Meta templates + 24 h session text, signed webhook), PushPort, VoicePort, PaymentLinkPort - mock adapters in dev, `none` in prod until the bank's providers are wired (channel skipped / fallback used) |
 | 11.11 | DMS / object storage | Partial | encrypted FS adapter |
-| 11.12 | FRMS screening | Not started | |
+| 11.12 | FRMS screening | Partial (task 41) | `FrmsPort` + mock, FRMS check after submission, fail-open/closed by config; real FRMS API pending |
 | 11.13 | DPDP consent platform: block bureau pull without consent | Partial (0.4) | consent captured in `los_consent` and enforced; platform adapter pending |
 | 11.14 | Antivirus (ClamAV) | Done | real-engine tests |
 | 11.r1 | Port + adapter + mock per system | Done | for Verify Edge, bureau, ClamAV, storage |

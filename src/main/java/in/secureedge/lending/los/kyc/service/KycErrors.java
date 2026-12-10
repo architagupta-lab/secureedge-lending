@@ -22,6 +22,10 @@ public final class KycErrors {
     public static final String CKYC_NOT_DOWNLOADED = "KYC-115";
     /** Task 40: no PAN on the customer, CKYC cannot be searched. */
     public static final String CKYC_NO_PAN = "KYC-116";
+    /** Task 41: CHEQUE_OCR needs the cheque image: use /kyc/cheque-ocr. */
+    public static final String USE_CHEQUE_FLOW = "KYC-117";
+    /** Task 41: the cheque file is missing, empty, too large or not a JPEG / PNG / PDF. */
+    public static final String CHEQUE_FILE = "KYC-118";
     public static final String NOT_FOUND = "KYC-404";
 
     private KycErrors() {
