@@ -20,5 +20,12 @@ secureedge:
       api-key: <x-api-key from the dashboard>
     email:
       mode: mock            # smtp = real e-mail through spring.mail above
+    # SMS via msg24x7. Keep mock unless testing: every real SMS is billed. Template ids: sms_en.properties
+    sms:
+      mode: mock            # http = real SMS
+      client-id: <Client Id from msg24x7 Developer API page>
+      api-key: <API Key from msg24x7 Developer API page>
+      sender-id: SECFTD
+      entity-id: <DLT Principal Entity Id>
   alerts:
     emails: <ops alert address(es), comma-separated>

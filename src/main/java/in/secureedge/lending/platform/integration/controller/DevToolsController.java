@@ -5,6 +5,7 @@ import in.secureedge.lending.platform.common.dto.ApiResponse;
 import in.secureedge.lending.platform.integration.client.esign.MockEsignAdapter;
 import in.secureedge.lending.platform.integration.client.sms.MockSmsAdapter;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -25,13 +26,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 class DevToolsController {
 
-    private final MockSmsAdapter sms;
+    /** Absent when SMS_MODE=http (real gateway): then /sms/last answers 404. */
+    private final ObjectProvider<MockSmsAdapter> sms;
     private final MockEsignAdapter esign;
 
     @GetMapping("/sms/last")
     @PreAuthorize("isAuthenticated()")
     ApiResponse<Map<String, String>> lastSms(@RequestParam String mobile) {
-        String text = sms.lastMessage(mobile);
+        MockSmsAdapter mock = sms.getIfAvailable();
+        String text = mock == null ? null : mock.lastMessage(mobile);
         if (text == null) {
             throw new NotFoundException("DEV-404", "No SMS sent to this number since start-up");
         }

@@ -211,8 +211,8 @@ public class JourneyEngine {
         if (f.maturityDate() != null) {
             p.put("maturityDate", f.maturityDate().toString());
         }
-        p.put("how", f.autoDebit() ? "will be auto-debited from your account - please keep sufficient balance"
-                : "is payable at your branch or online");
+        // kept within 30 characters: one DLT {#var#} in the registered SMS template holds at most 30
+        p.put("how", f.autoDebit() ? "will be auto-debited" : "is payable at branch or online");
         return p;
     }
 
