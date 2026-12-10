@@ -2,6 +2,19 @@
 
 ## Unreleased
 ### Added
+- Task 40 - CKYC search and download (Central KYC Registry, CERSAI), on a mock until the bank has CERSAI access:
+  - `CkycPort` (search by PAN + date of birth, request download OTP, download) with `MockCkycAdapter` (PAN digits 0000 not
+    found, 9999 outage, 1111 partial name, 2222 other person, 3333 date of birth differs; download OTP 123456) and
+    `UnconfiguredCkycAdapter` (`secureedge.integration.ckyc.mode=none`: CKYC goes to officer review).
+  - New check `CKYC` (not required by default): runs automatically for every applicant with a PAN on submission
+    (`secureedge.kyc.ckyc.auto-search`) and on demand via the usual run-check API. A hit is kept in `los_ckyc_record` (JPA).
+  - Download with the customer's consent and the registry's OTP: `POST .../kyc/ckyc/download/request`, `.../download/verify`
+    (3 wrong OTPs lock it; search again for a fresh hit). The record is stored encrypted; the CKYC number is linked to the
+    customer (`cus_customer.ckyc_no`, unique). A number already on another customer, or a different date of birth / name,
+    adds a REVIEW result for the officer. `GET .../kyc/ckyc[/{recordId}]` to view; `POST .../kyc/ckyc/{recordId}/use-address`
+    copies the CKYC address to the customer (PERMANENT or CURRENT, task 38 rules apply).
+  - Migration `V202612191000`; it also adds the index on `los_aadhaar_otp.application_id` missing from `V202612190900`.
+    Upload of new customers to CKYC is not part of this task.
 - Task 39 - Aadhaar OTP eKYC (Blueprint 4.1, 11), on a mock until the bank has its KUA/ASA licence:
   - `AadhaarPort` (request OTP / verify OTP) with `MockAadhaarAdapter` (OTP 123456; last four digits 0000 not linked,
     9999 outage, 1111 partial name, 2222 other person) and `UnconfiguredAadhaarAdapter` (`secureedge.integration.aadhaar.mode=none`:

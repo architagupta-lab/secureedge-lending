@@ -12,6 +12,16 @@ public final class KycErrors {
     public static final String AADHAAR_THROTTLED = "KYC-109";
     public static final String AADHAAR_CONSENT = "KYC-110";
     public static final String AADHAAR_OTP_CLOSED = "KYC-111";
+    /** Task 40: no CKYC hit to download for this applicant (search first). */
+    public static final String CKYC_NO_HIT = "KYC-112";
+    /** Task 40: the customer's consent is needed to download the CKYC record. */
+    public static final String CKYC_CONSENT = "KYC-113";
+    /** Task 40: the download OTP is not pending (not requested, already used, locked or superseded). */
+    public static final String CKYC_OTP_CLOSED = "KYC-114";
+    /** Task 40: the CKYC record has not been downloaded. */
+    public static final String CKYC_NOT_DOWNLOADED = "KYC-115";
+    /** Task 40: no PAN on the customer, CKYC cannot be searched. */
+    public static final String CKYC_NO_PAN = "KYC-116";
     public static final String NOT_FOUND = "KYC-404";
 
     private KycErrors() {

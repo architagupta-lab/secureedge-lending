@@ -5,7 +5,7 @@ package in.secureedge.lending.los.kyc.enums;
  * value here and a branch in KycService. AADHAAR_OTP has its own two-step flow (AadhaarKycService).
  */
 public enum CheckType {
-    PAN(true), UPI_NAME(true), PENNY_DROP(true), IFSC(false), AADHAAR_OTP(true);
+    PAN(true), UPI_NAME(true), PENNY_DROP(true), IFSC(false), AADHAAR_OTP(true), CKYC(true);
 
     private final boolean nameMatched;
 

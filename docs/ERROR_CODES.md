@@ -68,6 +68,11 @@ to quote to support.
 | KYC-109 | 429 | Too many Aadhaar OTP requests for this applicant today |
 | KYC-110 | 422 | Customer consent for Aadhaar authentication is required |
 | KYC-111 | 422 | Aadhaar OTP request is already used, locked or expired: request a new OTP |
+| KYC-112 | 422 | No CKYC hit to download for this applicant - run the CKYC search first |
+| KYC-113 | 422 | Customer consent required to download the CKYC record |
+| KYC-114 | 422 | No CKYC download OTP pending (not requested, used, locked or superseded) |
+| KYC-115 | 422 | CKYC record not downloaded yet |
+| KYC-116 | 422 | Customer has no PAN - CKYC cannot be searched |
 | KYC-106 | 422 | Account number / IFSC missing for PENNY_DROP / IFSC |
 | KYC-404 | 404 | Verification not found |
 | DOC-101 | 422 | Only PDF, JPG, PNG accepted (checked from file content, not the name) |

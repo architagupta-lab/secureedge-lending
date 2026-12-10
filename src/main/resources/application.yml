@@ -102,6 +102,10 @@ secureedge:
     aadhaar:
       # mock = deterministic stand-in (OTP 123456); none = not configured (KUA/ASA licence pending), KYC falls back to manual
       mode: ${AADHAAR_MODE:mock}
+    ckyc:
+      # mock = deterministic stand-in (download OTP 123456); none = not configured (no CERSAI access yet), CKYC goes to
+      # officer review (task 40)
+      mode: ${CKYC_MODE:mock}
     bureau:
       mode: ${BUREAU_MODE:mock}
     sms:
@@ -182,6 +186,10 @@ secureedge:
     name-match:
       auto-pass: 90   # score >= 90: check passes automatically
       review: 70      # 70-89: officer review; < 70: name mismatch
+    ckyc:
+      auto-search: true   # search CKYC for every applicant right after submission (task 40)
+      otp-ttl: 10m        # download OTP lifetime
+      max-attempts: 3     # wrong OTPs before the download is locked
 
 logging:
   level:

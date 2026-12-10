@@ -37,6 +37,15 @@ public interface CustomerApi {
 
     java.util.List<AddressDto> addresses(Long customerId);
 
+    /**
+     * Task 40: records the CKYC number confirmed by a CKYC download. A CKYC number belongs to one person: when it is
+     * already on another customer the number is not linked and that customer's CIF is returned (duplicate customer to
+     * be merged by operations).
+     *
+     * @return empty when linked (or already linked), else the CIF of the customer that holds the number
+     */
+    Optional<String> linkCkyc(Long customerId, String ckycNumber);
+
     /** Where letters and notices go: the communication address (falls back to CURRENT). */
     Optional<AddressDto> communicationAddress(Long customerId);
 }

@@ -53,7 +53,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @RequiredArgsConstructor
-@EnableConfigurationProperties(KycProperties.class)
+@EnableConfigurationProperties({KycProperties.class, in.secureedge.lending.los.kyc.config.CkycProperties.class})
 public class KycService implements KycApi {
 
     private static final String AUDIT_ENTITY = "LOS_KYC";
@@ -69,6 +69,9 @@ public class KycService implements KycApi {
     private final KycProperties props;
     private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
     private final in.secureedge.lending.platform.masters.api.MastersApi masters;
+    private final in.secureedge.lending.platform.integration.api.CkycPort ckyc;
+    private final in.secureedge.lending.los.kyc.repository.CkycRecordRepository ckycRecords;
+    private final in.secureedge.lending.los.kyc.config.CkycProperties ckycProps;
 
     /** Bank details for PENNY_DROP; ignored for other checks. Holds a raw account number - do not log. */
     public record BankDetails(String accountNumber, String ifsc) {
@@ -87,7 +90,10 @@ public class KycService implements KycApi {
         return run(app, applicant(applicationId, applicantId), type, bank, user.userId());
     }
 
-    /** Runs PAN for every applicant right after submission (called by the event listener, as SYSTEM). */
+    /**
+     * Runs PAN for every applicant right after submission (called by the event listener, as SYSTEM), and the CKYC search
+     * (task 40, {@code secureedge.kyc.ckyc.auto-search}) for applicants that have a PAN.
+     */
     @Transactional
     public void runInitialChecks(Long applicationId) {
         ApplicationSummaryDto app = applications.findSummary(applicationId)
@@ -97,6 +103,10 @@ public class KycService implements KycApi {
         }
         for (ApplicantRef a : applications.applicants(applicationId)) {
             run(app, a, CheckType.PAN, null, null);
+            if (Boolean.TRUE.equals(ckycProps.autoSearch()) && customers.findForVerification(a.customerId())
+                    .map(p -> p.pan() != null && !p.pan().isBlank()).orElse(false)) {
+                run(app, a, CheckType.CKYC, null, null);
+            }
         }
     }
 
@@ -176,6 +186,7 @@ public class KycService implements KycApi {
         CustomerVerificationData person = customers.findForVerification(applicant.customerId())
                 .orElseThrow(() -> new IllegalStateException("Customer missing for applicant " + applicant.applicantId()));
         String ref = app.applicationNo() + "/" + applicant.applicantId() + "/" + type;
+        in.secureedge.lending.platform.integration.api.CkycPort.SearchResult ckycHit = null;
         CheckResult r = switch (type) {
             case PAN -> verifyEdge.verifyPan(person.pan(), person.name(), person.dob(), ref);
             case UPI_NAME -> verifyEdge.mobileToUpiName(person.mobile(), person.name(), ref);
@@ -183,6 +194,13 @@ public class KycService implements KycApi {
                 requireBank(bank);
                 // task 38: a wrong IFSC is stopped here, before a paid provider call / a mandate or disbursal that bounces
                 yield verifyEdge.verifyBankAccount(bank.accountNumber(), masters.requireValidIfsc(bank.ifsc()), person.name(), ref);
+            }
+            case CKYC -> {
+                if (person.pan() == null || person.pan().isBlank()) {
+                    throw new BusinessException(KycErrors.CKYC_NO_PAN, "The customer has no PAN: CKYC cannot be searched");
+                }
+                ckycHit = ckyc.search(person.pan(), person.dob(), person.name(), ref);
+                yield ckycHit.toCheckResult();
             }
             case AADHAAR_OTP -> throw new BusinessException(KycErrors.USE_AADHAAR_FLOW,
                     "Aadhaar OTP is a two-step check: use /kyc/aadhaar-otp/request and /kyc/aadhaar-otp/verify");
@@ -210,7 +228,23 @@ public class KycService implements KycApi {
         auditValue.put("matchScore", score);
         auditValue.put("account", type == CheckType.PENNY_DROP ? Masking.last4(bank.accountNumber()) : null);
         audit.record(AUDIT_ENTITY, v.getId(), "RUN_" + type.name(), null, auditValue);
+        if (ckycHit != null) {
+            recordCkycHit(app, applicant, v, ckycHit);
+        }
         return v.getId();
+    }
+
+    /** Task 40: a new search replaces the applicant's earlier hits; a hit is kept so it can be downloaded. */
+    private void recordCkycHit(ApplicationSummaryDto app, ApplicantRef applicant, KycVerification v,
+            in.secureedge.lending.platform.integration.api.CkycPort.SearchResult hit) {
+        ckycRecords.findByApplicantIdAndStatusIn(applicant.applicantId(), java.util.EnumSet.of(
+                        in.secureedge.lending.los.kyc.model.CkycRecord.Status.FOUND,
+                        in.secureedge.lending.los.kyc.model.CkycRecord.Status.OTP_SENT))
+                .forEach(old -> old.mark(in.secureedge.lending.los.kyc.model.CkycRecord.Status.SUPERSEDED));
+        if (hit.status() == VerificationStatus.VERIFIED) {
+            ckycRecords.save(new in.secureedge.lending.los.kyc.model.CkycRecord(app.id(), applicant.applicantId(),
+                    applicant.customerId(), v.getId(), hit.searchRef(), hit.maskedCkycNo(), hit.kycDate()));
+        }
     }
 
     /** Maps provider status + name score to PASSED / REVIEW / FAILED (bands in KycProperties). */
