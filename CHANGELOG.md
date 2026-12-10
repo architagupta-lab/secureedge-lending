@@ -2,10 +2,12 @@
 
 ## Unreleased
 ### Added
-- Task 41 - Cheque OCR and FRMS screening (Blueprint 4.1, 11), on mocks until the vendor APIs are confirmed:
-  - Cheque OCR: `IdentityVerificationPort.ocrCheque` (Verify Edge; the HTTP path `/cheque/ocr` and field names are ASSUMED like the
-    rest of that contract) with mock and HTTP adapters. New check `CHEQUE_OCR`: `POST /api/v1/los/applications/{id}/kyc/cheque-ocr`
-    (multipart: applicantId + file, JPEG / PNG / PDF, max 5 MB). The image is sent to the vendor and not stored or logged; the account
+- Cheque OCR on the real Verify Edge API: `POST /execute/document-ocr/cheque` (multipart `cheque_image`), both response
+  shapes (documented and live). Uploads are JPEG / PNG / WEBP up to 5 MB; a PDF is refused with KYC-118 before any (billed)
+  call. Contract in docs/integrations/VERIFY_EDGE.md.
+- Task 41 - Cheque OCR and FRMS screening (Blueprint 4.1, 11), FRMS on a mock until the vendor API is confirmed:
+  - Cheque OCR: `IdentityVerificationPort.ocrCheque` (Verify Edge) with mock and HTTP adapters. New check `CHEQUE_OCR`:
+    `POST /api/v1/los/applications/{id}/kyc/cheque-ocr` (multipart: applicantId + file, max 5 MB). The image is sent to the vendor and not stored or logged; the account
     (encrypted) and IFSC read are kept, the holder name is scored like the other checks. A read without a usable account or IFSC goes to review.
   - FRMS: `FrmsPort` with `MockFrmsAdapter` (mobile ending 0000 hard hit, 1111 alert, 9999 outage) and `UnconfiguredFrmsAdapter`
     (`secureedge.integration.frms.mode=none`). New check `FRMS`, run automatically after submission (`secureedge.kyc.frms.auto-screen`).

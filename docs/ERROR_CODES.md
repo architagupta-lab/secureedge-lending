@@ -74,7 +74,7 @@ to quote to support.
 | KYC-115 | 422 | CKYC record not downloaded yet |
 | KYC-116 | 422 | Customer has no PAN - CKYC cannot be searched |
 | KYC-117 | 422 | CHEQUE_OCR needs the cheque image: use /kyc/cheque-ocr |
-| KYC-118 | 422 | Cheque file missing, empty, over 5 MB, or not a JPEG / PNG / PDF |
+| KYC-118 | 422 | Cheque file missing, empty, over 5 MB, or not a JPEG / PNG / WEBP photo (PDF is not accepted) |
 | KYC-106 | 422 | Account number / IFSC missing for PENNY_DROP / IFSC |
 | KYC-404 | 404 | Verification not found |
 | DOC-101 | 422 | Only PDF, JPG, PNG accepted (checked from file content, not the name) |
