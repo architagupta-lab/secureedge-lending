@@ -2,6 +2,10 @@
 
 ## Unreleased
 ### Added
+- Document storage on S3 (`DOCUMENT_STORAGE_MODE=s3`): `S3StorageAdapter` for AWS S3 or any S3-compatible store. Blobs are
+  encrypted in the application before upload (same AES-256-GCM PII key and keys as the filesystem adapter), the bucket is
+  checked at start-up, and `S3_FALLBACK_TO_DIRECTORY` reads documents not yet copied from the old directory. Default stays
+  `filesystem`. Guide: docs/integrations/S3_STORAGE.md.
 - Cheque OCR on the real Verify Edge API: `POST /execute/document-ocr/cheque` (multipart `cheque_image`), both response
   shapes (documented and live). Uploads are JPEG / PNG / WEBP up to 5 MB; a PDF is refused with KYC-118 before any (billed)
   call. Contract in docs/integrations/VERIFY_EDGE.md.

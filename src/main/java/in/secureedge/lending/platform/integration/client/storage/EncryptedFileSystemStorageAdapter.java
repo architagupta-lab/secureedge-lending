@@ -11,17 +11,20 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
  * Stores each document AES-256-GCM encrypted (PII key) under a random key: {dir}/ab/cd/<uuid>.bin.
  * Tampering is detected on read (GCM tag). Files are write-once; nothing here deletes.
  * Back the directory up together with the database (deploy/scripts/backup-db.sh does both).
+ * Active when {@code secureedge.integration.storage.mode=filesystem} (the default); see {@link S3StorageAdapter} for s3.
  */
 @Component
+@ConditionalOnProperty(prefix = "secureedge.integration.storage", name = "mode", havingValue = "filesystem", matchIfMissing = true)
 class EncryptedFileSystemStorageAdapter implements DocumentStoragePort {
 
-    private static final Pattern KEY = Pattern.compile("^[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f-]{36}\\.bin$");
+    static final Pattern KEY = Pattern.compile("^[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f-]{36}\\.bin$");
 
     private final Path root;
     private final PiiCrypto crypto;

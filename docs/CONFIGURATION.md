@@ -20,6 +20,11 @@ Profiles: `local` (default; dev keys, seed data, Swagger) · `dev` (seed data, S
 | `ANTIVIRUS_MODE` | – | `clamav` (prod: always) | `none` only on laptops without clamd (still blocks EICAR) |
 | `CLAMAV_HOST` / `CLAMAV_PORT` | – | `localhost` / 3310 | clamd TCP endpoint (`clamav` container in the stack) |
 | `DOCUMENT_STORAGE_DIR` | prod | `./data/documents` (image: `/var/lib/secureedge/documents`) | encrypted document files — back up with the DB |
+| `DOCUMENT_STORAGE_MODE` | – | `filesystem` | `s3` = documents in an S3 / S3-compatible bucket (docs/integrations/S3_STORAGE.md) |
+| `S3_BUCKET` / `S3_REGION` | when `s3` | – / `ap-south-1` | bucket must exist; checked at start-up |
+| `S3_ENDPOINT` / `S3_PATH_STYLE` | – | empty / `false` | set both for an S3-compatible store (MinIO, SeaweedFS, Ceph, bank object storage) |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | – | empty = IAM role | never commit |
+| `S3_PREFIX` / `S3_FALLBACK_TO_DIRECTORY` | – | `documents/` / `false` | fallback reads not-yet-copied documents from `DOCUMENT_STORAGE_DIR` |
 | `BUREAU_MODE` | – | `mock` (prod: `none`) | `none` = every pull returns ERROR until a real bureau adapter exists (bank decision) |
 | `BUREAU_VALIDITY_DAYS` | – | 30 | a report younger than this is reused instead of pulled again |
 | `SMS_MODE` | – | `mock` | `http` = real SMS through msg24x7 (see docs/integrations/SMS.md) |
