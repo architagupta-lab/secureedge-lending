@@ -186,6 +186,9 @@ secureedge:
         fallback-to-directory: ${S3_FALLBACK_TO_DIRECTORY:false}   # true while existing files are being copied
   documents:
     max-size-bytes: 10485760
+  privacy:
+    request-due-days: ${PRIVACY_REQUEST_DUE_DAYS:30}      # DPDP data requests: reply due within (confirm with compliance)
+    require-notice-before-consent: true
   bank:
     # Printed on KFS / letters. Set the bank's real values per environment.
     name: ${BANK_NAME:SecureEdge Demo Bank}

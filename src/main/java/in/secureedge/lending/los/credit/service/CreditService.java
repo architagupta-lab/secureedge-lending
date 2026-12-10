@@ -95,6 +95,7 @@ public class CreditService implements in.secureedge.lending.los.credit.api.Credi
     private final in.secureedge.lending.los.kyc.api.KycApi kyc;
     private final CreditProperties props;
     private final ObjectMapper json;
+    private final in.secureedge.lending.platform.privacy.api.PrivacyApi privacy;
 
     /** Parsed report kept in los_bureau_report.summary. */
     public record BureauSummary(List<Account> accounts, int enquiries6m, int maxDpd12m, BigDecimal activeEmiTotal,
@@ -107,11 +108,13 @@ public class CreditService implements in.secureedge.lending.los.credit.api.Credi
     public void recordConsent(Long appId, Long applicantId, String mode, String reference, UserContext user) {
         ApplicationSummaryDto app = applications.getVisible(appId, user);
         require(CAPTURE_STAGES.contains(app.status()), "CRD-100", "Consent cannot be recorded at stage " + app.status());
-        income(appId, applicantId);
+        ApplicantIncome a = income(appId, applicantId);
         Consent c = consents.save(new Consent(appId, applicantId, BUREAU_PULL, mode, reference, user.userId(),
                 Instant.now()));
         audit.record(AUDIT, c.getId(), "CONSENT_BUREAU_PULL", null,
                 Map.of("applicationId", appId, "applicantId", applicantId, "mode", mode));
+        // DPDP consent register (one place for every consent, with withdrawal)
+        privacy.recordConsent(a.customerId(), BUREAU_PULL, mode, reference, appId, "LOS", user.userId());
     }
 
     /**
@@ -124,6 +127,8 @@ public class CreditService implements in.secureedge.lending.los.credit.api.Credi
         ApplicantIncome a = income(appId, applicantId);
         require(consents.existsByApplicationIdAndApplicantIdAndPurpose(appId, applicantId, BUREAU_PULL), "CRD-101",
                 "Record the customer's consent before pulling the bureau report");
+        require(!privacy.isWithdrawn(a.customerId(), BUREAU_PULL), "CRD-109",
+                "The customer withdrew consent for the credit report: record a new consent before pulling it");
         LocalDate today = businessDate.today();
 
         Optional<BureauReportRecord> reusable = reports.findReusable(a.customerId(), today);

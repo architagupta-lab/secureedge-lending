@@ -1,0 +1,43 @@
+<html xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"/>
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm;
+          @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #888; } }
+  body { font-family: "Noto Sans"; font-size: 9.5pt; color: #1F2430; line-height: 1.4; }
+  h1 { font-size: 15pt; margin: 0 0 2mm 0; color: #D81F2C; }
+  h2 { font-size: 11pt; margin: 5mm 0 2mm 0; border-bottom: 1px solid #ECEEF3; padding-bottom: 1mm; }
+  .brand { font-weight: 700; font-size: 12pt; }
+  .muted { color: #6B7280; font-size: 8.5pt; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { border: 1px solid #DADDE5; padding: 1.6mm 2mm; vertical-align: top; }
+  th { background: #F4F5F9; text-align: left; font-weight: 700; }
+  .num { text-align: right; }
+  .key td:first-child { width: 58%; }
+  .big { font-size: 11pt; font-weight: 700; }
+  .box { border: 1px solid #F0424F; padding: 3mm; margin-top: 3mm; }
+</style>
+</head>
+<body>
+<h1>Summary of your personal data</h1>
+<p class="muted">Request <b th:text="${request.requestNo()}">DPR</b> received <span th:text="${request.receivedAt()}">date</span>
+ · prepared on <span th:text="${generatedOn}">date</span></p>
+<p>To <b th:text="${customer.name()}">Name</b> (Customer ID <span th:text="${customer.cifNo()}">CIF</span>)</p>
+<p>As you asked under the Digital Personal Data Protection Act, 2023, this is a summary of the personal data we hold about
+you, what we use it for, and whom we have shared it with. Identity numbers are shown in part; the full record can be seen at
+your branch after verification.</p>
+<div th:each="sec : ${sections}">
+  <h2 th:text="${sec.title()}">Section</h2>
+  <p th:if="${sec.rows().isEmpty()}" class="muted">None.</p>
+  <table th:unless="${sec.rows().isEmpty()}">
+    <tr><th th:each="c : ${sec.columns()}" th:text="${c}">Column</th></tr>
+    <tr th:each="row : ${sec.rows()}"><td th:each="cell : ${row}" th:text="${cell}">value</td></tr>
+  </table>
+</div>
+<h2>Shared with</h2>
+<p th:if="${sharedWith.isEmpty()}" class="muted">Not shared with any other party.</p>
+<ul th:unless="${sharedWith.isEmpty()}"><li th:each="s : ${sharedWith}" th:text="${s}">party</li></ul>
+<p>We share data only with service providers acting for us and with authorities when the law requires it. You may withdraw a
+consent, ask for correction or erasure (subject to records we must keep by law, such as RBI record-keeping), nominate a person,
+or raise a grievance with our Grievance Officer at your branch.</p>
+</body>
+</html>

@@ -99,6 +99,7 @@ to quote to support.
 | CRD-106 | 422 | Inputs changed after the last assessment — run it again |
 | CRD-107 | 422 | Applicant is not on this application |
 | CRD-108 | 422 | Declared obligation: EMI must be more than zero, outstanding not negative |
+| CRD-109 | 422 | Customer withdrew the credit-report consent (privacy register): record a new consent first |
 | CRD-404 | 404 | Obligation not found |
 | RUL-101 | 422 | Deviation rule needs a level 1–3 |
 | RUL-102 | 422 | Hard-reject rule needs a rejection reason code |
@@ -321,3 +322,18 @@ to quote to support.
 | RGR-103 | 422 | Regulatory return is switched off |
 | RGR-404 | 404 | Unknown regulatory return |
 | RCM-101 | 422 | Backdated recompute: fromDate must be before the business date |
+
+## Privacy (DPDP)
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| PRV-101 | 422 | Privacy notice: effective date in the past, or Hindi title / text given without the other |
+| PRV-102 | 422 | Unknown consent purpose |
+| PRV-103 | 422 | Mode must be OTP, SIGNED_FORM or DIGITAL |
+| PRV-104 | 422 | Consent already withdrawn, not withdrawable (needed for the loan), or no reason given |
+| PRV-105 | 422 | Give the privacy notice (record the acknowledgement) before taking a consent |
+| PRV-106 | 422 | Data request: unknown type / channel / decision, or reply under 10 characters |
+| PRV-107 | 422 | Data request closed, not an access request, or data summary missing |
+| PRV-108 | 422 | Part of the data summary could not be prepared |
+| PRV-109 | 422 | The officer who logged the request cannot close it (maker-checker) |
+| PRV-404 | 404 | Notice, consent or request not found |

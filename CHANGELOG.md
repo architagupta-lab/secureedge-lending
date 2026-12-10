@@ -2,6 +2,11 @@
 
 ## Unreleased
 ### Added
+- DPDP (`platform/privacy`, docs/DPDP.md): versioned privacy notice (en / hi, draft v1 to be replaced by the bank's text) with
+  acknowledgement; consent register per purpose (KYC, bureau, AI, WhatsApp, marketing) with withdrawal - the bureau consent
+  from credit assessment is written to it, a withdrawn bureau consent blocks the pull (CRD-109), AI / WhatsApp / marketing
+  switches follow it; data principal requests (access, correction, erasure, grievance, nomination) with due date, daily
+  overdue alert, data summary PDF (what is held, shared with whom) and maker-checker closure. Migration `V202612201300`.
 - LOS completion: the customer is told of every credit decision - on rejection a letter PDF with the main reason (reason
   master, never internal remarks), grievance officer and RBI Ombudsman route is stored on the application and e-mailed, with
   SMS `APPLICATION_REJECTED` (English / Hindi); on (re-)sanction SMS `SANCTION_ISSUED` and an e-mail with the sanction letter
