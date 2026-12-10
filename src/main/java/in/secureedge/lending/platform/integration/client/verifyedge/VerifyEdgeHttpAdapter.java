@@ -37,6 +37,8 @@ import org.springframework.web.client.RestClient;
  *       (VPA -> name), first valid one wins.</li>
  *   <li>Bank account: {@code bank-account-verification} (penny drop).</li>
  *   <li>IFSC: {@code ifsc-lookup}.</li>
+ *   <li>Cheque OCR: {@code bank-cheque-ocr} - API name and fields ASSUMED until Verify Edge publishes it (see
+ *       {@link #ocrCheque}); the cheque image is never written to int_api_log.</li>
  * </ul>
  *
  * <p>Retries on network errors, timeouts, 5xx and 429 (default 2 extra attempts, linear backoff). A 404 is
@@ -54,6 +56,8 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
     static final String UPI_VERIFY = "/execute/upi-verification";
     static final String BANK_ACCOUNT = "/execute/bank-account-verification";
     static final String IFSC = "/execute/ifsc-lookup";
+    /** ASSUMED: docs/integrations/VERIFY_EDGE.md lists "Bank Cheque OCR" as not wired yet. Confirm with Verify Edge. */
+    static final String CHEQUE_OCR = "/execute/bank-cheque-ocr";
 
     /** At most this many VPAs of one mobile are checked for a name (each check is billed). */
     static final int MAX_VPAS = 3;
@@ -222,40 +226,52 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
         return r.result(branch == null ? bank : bank + " - " + branch, null);
     }
 
-    // ------------------------------------------------------------------ transport
+    // ------------------------------------------------------------------ cheque OCR
 
-    /** One API call with retries; the reply carries the mapped status, the parsed body and the log row. */
-    private Reply call(String path, Object body, String ref) {
-        String maskedRequest = PayloadMasker.mask(write(body));
+    /**
+     * Cheque OCR (task 41). The request / response field names are ASSUMED (Verify Edge has not published this API
+     * yet): confirm them with the Verify Edge team and adjust only this method and {@link #CHEQUE_OCR}. Both the
+     * documented envelope ({@code {"status":"TXN","data":{...}}}) and a flat reply are read, in snake_case or
+     * camelCase. The image goes to the vendor base64-encoded; the API log records only its size.
+     */
     @Override
     public ChequeOcrResult ocrCheque(byte[] image, String contentType, String nameHint, String ref) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("image", java.util.Base64.getEncoder().encodeToString(image));
-        body.put("contentType", contentType);
-        body.put("referenceId", ref);
-        // the image is not written to int_api_log: only its size
-        String logged = "{\"image\":\"<" + image.length + " bytes>\",\"contentType\":\"" + contentType + "\"}";
-        Exec e = exec(HttpMethod.POST, "/cheque/ocr", body, logged, ref, "accountHolderName");
-        JsonNode n = e.node();
-        CheckResult r = e.result();
-        return new ChequeOcrResult(r.status(), n == null ? null : textOrNull(n, "accountNumber"),
-                n == null ? null : upper(textOrNull(n, "ifsc")), r.nameReturned(), n == null ? null : textOrNull(n, "chequeNumber"),
-                r.vendorRef(), r.apiLogId(), r.message());
+        body.put("content_type", contentType);
+        String logged = "{\"image\":\"<" + image.length + " bytes>\",\"content_type\":\"" + contentType + "\"}";
+        Reply r = call(CHEQUE_OCR, body, logged, ref);
+        if (r.status() != VerificationStatus.VERIFIED) {
+            return new ChequeOcrResult(r.status(), null, null, null, null, r.vendorRef(), r.logId(), r.message());
+        }
+        JsonNode d = r.root().has("data") ? r.data() : r.root();
+        String ifsc = first(d, "ifsc", "ifsc_code");
+        return new ChequeOcrResult(VerificationStatus.VERIFIED, first(d, "account_number", "accountNumber"),
+                ifsc == null ? null : ifsc.trim().toUpperCase(Locale.ROOT),
+                first(d, "account_holder_name", "accountHolderName", "name"), first(d, "cheque_number", "chequeNumber"),
+                r.vendorRef(), r.logId(), null);
     }
 
-    private static String upper(String v) {
-        return v == null ? null : v.trim().toUpperCase(java.util.Locale.ROOT);
+    /** The first of these fields that has a value. */
+    private static String first(JsonNode n, String... fields) {
+        for (String f : fields) {
+            String v = text(n, f);
+            if (v != null && !v.isBlank()) {
+                return v;
+            }
+        }
+        return null;
     }
 
-    private CheckResult call(HttpMethod method, String path, Object body, String ref, String nameField) {
-        return exec(method, path, body, body == null ? null : PayloadMasker.mask(write(body)), ref, nameField).result();
+    // ------------------------------------------------------------------ transport
+
+    /** One API call with retries; the reply carries the mapped status, the parsed body and the log row. */
+    private Reply call(String path, Object body, String ref) {
+        return call(path, body, PayloadMasker.mask(write(body)), ref);
     }
 
-    /** The mapped result and the raw response (null when there is none), for calls that return more than a name. */
-    private record Exec(CheckResult result, JsonNode node) {
-    }
-
-    private Exec exec(HttpMethod method, String path, Object body, String maskedRequest, String ref, String nameField) {
+    /** Same, with the request as it may be logged (already masked / without large payloads). */
+    private Reply call(String path, Object body, String maskedRequest, String ref) {
         int attempts = props.retries() + 1;
         Reply last = null;
         for (int attempt = 1; attempt <= attempts; attempt++) {
@@ -269,9 +285,6 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
                 Long logId = callLog.log(SYSTEM, path, ref, attempt, maskedRequest, PayloadMasker.mask(raw), 200,
                         status.name(), message, elapsed(start));
                 return new Reply(status, root, logId, message == null ? defaultMessage(status) : message);
-                        mapped.status().name(), mapped.message(), ms);
-                return new Exec(new CheckResult(mapped.status(), mapped.nameReturned(), mapped.vendorRef(), logId,
-                        mapped.message()), node);
             } catch (HttpClientErrorException e) {
                 int code = e.getStatusCode().value();
                 String raw = e.getResponseBodyAsString();
@@ -284,14 +297,6 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
                     return last; // the vendor answered definitively: no retry
                 }
                 log.warn("Verify Edge {} attempt {}/{} busy (429)", path, attempt, attempts);
-                // 4xx: the vendor answered definitively (bad input / not found). No retry.
-                long ms = elapsed(start);
-                VerificationStatus status = e.getStatusCode().value() == 404 ? VerificationStatus.NOT_FOUND
-                        : VerificationStatus.INVALID;
-                Long logId = callLog.log(SYSTEM, path, ref, attempt, maskedRequest,
-                        PayloadMasker.mask(e.getResponseBodyAsString()), e.getStatusCode().value(), status.name(),
-                        e.getStatusText(), ms);
-                return new Exec(new CheckResult(status, null, null, logId, "Rejected by Verify Edge: " + e.getStatusText()), null);
             } catch (Exception e) {
                 Integer http = e instanceof HttpServerErrorException se ? se.getStatusCode().value() : null;
                 Long logId = callLog.log(SYSTEM, path, ref, attempt, maskedRequest, null, http, "ERROR",
@@ -304,7 +309,7 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
                 sleep(props.retryBackoff().toMillis() * attempt);
             }
         }
-        return new Exec(last, null);
+        return last;
     }
 
     /** status TXN -> VERIFIED; NOT_FOUND / DETAILS_NOT_FOUND -> NOT_FOUND; ERR or anything else -> ERROR. */
@@ -403,7 +408,8 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
         }
 
         String vendorRef() {
-            return text(root, "transaction_id");
+            String ref = text(root, "transaction_id");
+            return ref != null ? ref : text(root, "txnId");
         }
 
         CheckResult result(String name, String note) {
