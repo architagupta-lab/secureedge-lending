@@ -108,7 +108,10 @@ public class KycService implements KycApi {
         return run(app, applicant(applicationId, applicantId), CheckType.CHEQUE_OCR, null, cheque, user.userId());
     }
 
-    /** A validated cheque image: JPEG, PNG or PDF by its first bytes, at most {@link #MAX_CHEQUE_BYTES}. */
+    /**
+     * A validated cheque photo: JPEG, PNG or WEBP by its first bytes, at most {@link #MAX_CHEQUE_BYTES} - what Verify Edge
+     * cheque OCR accepts. A PDF is refused here (the vendor rejects it and each call is billed).
+     */
     record ChequeImage(byte[] content, String contentType) {
         static ChequeImage of(byte[] b) {
             if (b == null || b.length < 4 || b.length > MAX_CHEQUE_BYTES) {
@@ -116,13 +119,17 @@ public class KycService implements KycApi {
             }
             String type;
             if (b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F') {
-                type = "application/pdf";
+                throw new BusinessException(KycErrors.CHEQUE_FILE,
+                        "Cheque OCR reads photos only: upload the cheque as a JPEG, PNG or WEBP image, not a PDF");
             } else if ((b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') {
                 type = "image/png";
             } else if ((b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF) {
                 type = "image/jpeg";
+            } else if (b.length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                    && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') {
+                type = "image/webp";
             } else {
-                throw new BusinessException(KycErrors.CHEQUE_FILE, "The cheque must be a JPEG, PNG or PDF file");
+                throw new BusinessException(KycErrors.CHEQUE_FILE, "The cheque must be a JPEG, PNG or WEBP image");
             }
             return new ChequeImage(b, type);
         }

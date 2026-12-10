@@ -151,6 +151,58 @@ class AdminConfigChangeIntegrationTest extends PostgresIntegrationTest {
     }
 
     @Test
+    void checklistByEmploymentType() throws Exception {
+        init();
+        // ITR mandatory only for self-employed applicants of this product (the general rows stay as they are)
+        String itr = "/api/v1/admin/products/" + pl + "/checklist/PRIMARY/ITR";
+        send(put(itr + "?employmentType=ASTRONAUT"), maker, "{\"mandatory\":true,\"sortOrder\":7,\"reason\":\"Bad type\"}")
+                .andExpect(jsonPath("$.code").value("CHK-106"));
+        approve(pending(put(itr + "?employmentType=SELF_EMPLOYED"), "{\"mandatory\":true,\"sortOrder\":7,\"reason\":\"Income proof\"}"));
+        assertThat(jdbc.queryForObject("select mandatory from cfg_document_checklist where product_code = 'PL_SALARIED' and doc_type = 'ITR' "
+                + "and employment_type = 'SELF_EMPLOYED'", Boolean.class)).isTrue();
+        try {
+            assertThat(itemMandatory(draft("SELF_EMPLOYED"), "ITR")).isTrue();
+            assertThat(itemMandatory(draft("SALARIED"), "ITR")).isNull();
+            // an employment-specific row overrides the general one of the same scope: SALARY_SLIP optional for self-employed
+            approve(pending(put("/api/v1/admin/products/" + pl + "/checklist/PRIMARY/SALARY_SLIP?employmentType=SELF_EMPLOYED"),
+                    "{\"mandatory\":false,\"sortOrder\":5,\"reason\":\"No payslip for business income\"}"));
+            assertThat(itemMandatory(draft("SELF_EMPLOYED"), "SALARY_SLIP")).isFalse();
+            assertThat(itemMandatory(draft("SALARIED"), "SALARY_SLIP")).isTrue();
+        } finally {
+            approve(pending(delete(itr + "?employmentType=SELF_EMPLOYED&reason=Test%20clean%20up"), ""));
+            jdbc.update("update cfg_document_checklist set active = false where product_code = 'PL_SALARIED' and doc_type = 'SALARY_SLIP' "
+                    + "and employment_type = 'SELF_EMPLOYED'");
+        }
+    }
+
+    /** A draft PL application whose primary applicant has this employment type. */
+    private long draft(String employmentType) throws Exception {
+        java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
+        StringBuilder pan = new StringBuilder();
+        for (int i = 0; i < 5; i++) {
+            pan.append((char) ('A' + r.nextInt(26)));
+        }
+        pan.append(String.format("%04d", r.nextInt(2, 9000))).append((char) ('A' + r.nextInt(26)));
+        String req = """
+                {"channel":"BRANCH","productCode":"PL_SALARIED","branchCode":"PAT001","requestedAmount":300000.00,
+                 "tenureMonths":36,"purpose":"MEDICAL","primaryApplicant":{"name":"Ravi Kumar","dob":"1990-05-05",
+                 "pan":"%s","mobile":"9812346543","employmentType":"%s","monthlyIncome":70000.00,
+                 "address":{"line1":"4 Boring Road","pincode":"800001"}}}""".formatted(pan, employmentType);
+        return j.body(send(post("/api/v1/los/applications"), j.maker, req).andExpect(status().isCreated())).at("/data/applicationId").asLong();
+    }
+
+    /** mandatory flag of a checklist item of the primary applicant, or null when the document is not on the checklist. */
+    private Boolean itemMandatory(long appId, String docType) throws Exception {
+        JsonNode s = j.body(mvc.perform(get("/api/v1/los/applications/" + appId + "/documents").header("Authorization", j.maker)));
+        for (JsonNode item : s.at("/data/applicants/0/items")) {
+            if (docType.equals(item.get("docType").asText()) && item.get("inChecklist").asBoolean()) {
+                return item.get("mandatory").asBoolean();
+            }
+        }
+        return null;
+    }
+
+    @Test
     void scorecardFlow() throws Exception {
         init();
         String code = "SCT" + sfx;

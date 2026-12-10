@@ -2,10 +2,32 @@
 
 ## Unreleased
 ### Added
-- Task 41 - Cheque OCR and FRMS screening (Blueprint 4.1, 11), on mocks until the vendor APIs are confirmed:
-  - Cheque OCR: `IdentityVerificationPort.ocrCheque` (Verify Edge; the HTTP path `/cheque/ocr` and field names are ASSUMED like the
-    rest of that contract) with mock and HTTP adapters. New check `CHEQUE_OCR`: `POST /api/v1/los/applications/{id}/kyc/cheque-ocr`
-    (multipart: applicantId + file, JPEG / PNG / PDF, max 5 MB). The image is sent to the vendor and not stored or logged; the account
+- DPDP part 2 (docs/DPDP.md): retention and erasure - every module states until when it must keep a customer's data
+  (lending: rejected applications + 5 years, closed loans + 8 years, configurable); a daily job and ERASURE requests erase
+  documents, KYC / bureau data and anonymise the customer master once retention is over (refused with the date otherwise).
+  Personal data breach register with 72-hour Board report deadline, hourly deadline alerts, customer e-mail notice and the
+  Board report PDF. Log retention: integration logs undeletable for a year (DB trigger), consent / breach records
+  undeletable, `log-retention-days` at least 365. Migration `V202612201400`.
+- DPDP (`platform/privacy`, docs/DPDP.md): versioned privacy notice (en / hi, draft v1 to be replaced by the bank's text) with
+  acknowledgement; consent register per purpose (KYC, bureau, AI, WhatsApp, marketing) with withdrawal - the bureau consent
+  from credit assessment is written to it, a withdrawn bureau consent blocks the pull (CRD-109), AI / WhatsApp / marketing
+  switches follow it; data principal requests (access, correction, erasure, grievance, nomination) with due date, daily
+  overdue alert, data summary PDF (what is held, shared with whom) and maker-checker closure. Migration `V202612201300`.
+- LOS completion: the customer is told of every credit decision - on rejection a letter PDF with the main reason (reason
+  master, never internal remarks), grievance officer and RBI Ombudsman route is stored on the application and e-mailed, with
+  SMS `APPLICATION_REJECTED` (English / Hindi); on (re-)sanction SMS `SANCTION_ISSUED` and an e-mail with the sanction letter
+  and KFS. Customer-declared obligations (`POST /credit/obligations`) counted in FOIR. Document checklist rows by employment
+  type (`?employmentType=` on the checklist admin API; most specific row wins). Migrations `V202612201100`, `V202612201200`.
+- Document storage on S3 (`DOCUMENT_STORAGE_MODE=s3`): `S3StorageAdapter` for AWS S3 or any S3-compatible store. Blobs are
+  encrypted in the application before upload (same AES-256-GCM PII key and keys as the filesystem adapter), the bucket is
+  checked at start-up, and `S3_FALLBACK_TO_DIRECTORY` reads documents not yet copied from the old directory. Default stays
+  `filesystem`. Guide: docs/integrations/S3_STORAGE.md.
+- Cheque OCR on the real Verify Edge API: `POST /execute/document-ocr/cheque` (multipart `cheque_image`), both response
+  shapes (documented and live). Uploads are JPEG / PNG / WEBP up to 5 MB; a PDF is refused with KYC-118 before any (billed)
+  call. Contract in docs/integrations/VERIFY_EDGE.md.
+- Task 41 - Cheque OCR and FRMS screening (Blueprint 4.1, 11), FRMS on a mock until the vendor API is confirmed:
+  - Cheque OCR: `IdentityVerificationPort.ocrCheque` (Verify Edge) with mock and HTTP adapters. New check `CHEQUE_OCR`:
+    `POST /api/v1/los/applications/{id}/kyc/cheque-ocr` (multipart: applicantId + file, max 5 MB). The image is sent to the vendor and not stored or logged; the account
     (encrypted) and IFSC read are kept, the holder name is scored like the other checks. A read without a usable account or IFSC goes to review.
   - FRMS: `FrmsPort` with `MockFrmsAdapter` (mobile ending 0000 hard hit, 1111 alert, 9999 outage) and `UnconfiguredFrmsAdapter`
     (`secureedge.integration.frms.mode=none`). New check `FRMS`, run automatically after submission (`secureedge.kyc.frms.auto-screen`).

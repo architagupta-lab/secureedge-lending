@@ -43,6 +43,12 @@ public interface DocumentApi {
     /** VERIFIED or REJECTED by a user other than the uploader (DOC-105). */
     DocumentDto review(Long documentId, ReviewDecision decision, Long reviewerId, String remarks);
 
+    /**
+     * DPDP erasure: deletes the files of an owner (e.g. one application) for one party, or the owner's system documents
+     * when {@code partyId} is null. The rows stay, marked ERASED. @return number of files erased
+     */
+    int erase(String ownerType, Long ownerId, Long partyId);
+
     enum ReviewDecision { VERIFIED, REJECTED }
 
     /** @param partyId optional sub-owner, e.g. the applicant id within an application */

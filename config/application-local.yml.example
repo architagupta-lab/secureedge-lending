@@ -20,6 +20,14 @@ secureedge:
       api-key: <x-api-key from the dashboard>
     email:
       mode: mock            # smtp = real e-mail through spring.mail above
+    # Documents: filesystem (default) or s3. For s3 fill bucket + keys (endpoint/path-style only for S3-compatible stores)
+    storage:
+      mode: filesystem
+      s3:
+        bucket: <bucket name>
+        region: ap-south-1
+        access-key: <access key>
+        secret-key: <secret key>
     # SMS via msg24x7. Keep mock unless testing: every real SMS is billed. Template ids: sms_en.properties
     sms:
       mode: mock            # http = real SMS

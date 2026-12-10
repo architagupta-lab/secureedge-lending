@@ -20,6 +20,9 @@ begin
     execute 'revoke update, delete, truncate on lms_ledger_entry, acc_gl_entry from lending_app';
     -- GlPostingJob may only flag GL rows as sent to CBS; amounts and accounts stay immutable.
     execute 'grant update (posted_to_cbs, cbs_ref) on acc_gl_entry to lending_app';
+    -- DPDP: proof of notice and consent is never deleted (withdrawal updates the row); breach register kept
+    execute 'revoke delete, truncate on prv_notice_ack, prv_consent, prv_erasure, prv_breach, prv_breach_customer from lending_app';
+    execute 'revoke truncate on int_api_log from lending_app';
     -- Flyway history belongs to the owner only
     execute 'revoke insert, update, delete on flyway_schema_history from lending_app';
   end if;

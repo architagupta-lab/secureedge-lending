@@ -10,4 +10,10 @@ public interface DocumentStoragePort {
     String put(byte[] content);
 
     byte[] get(String storageKey);
+
+    /**
+     * Removes the blob for good. Used only for DPDP erasure once the retention period is over; nothing else deletes.
+     * A key that is already gone is not an error.
+     */
+    void delete(String storageKey);
 }

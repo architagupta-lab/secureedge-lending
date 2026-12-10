@@ -77,6 +77,29 @@ class CreditApiIntegrationTest extends PostgresIntegrationTest {
 
         s = j.body(mvc.perform(post(base + "/eligibility").header("Authorization", j.analyst)));
         assertThat(s.at("/data/eligibility/inputs/existingEmis").decimalValue()).isEqualByComparingTo("0");
+
+        // a loan the bureau does not show (declared by the customer) counts in FOIR and makes the assessment stale
+        mvc.perform(post(base + "/credit/obligations").header("Authorization", j.analyst).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"applicantId\":999999,\"lender\":\"Co-op society\",\"loanType\":\"PERSONAL\",\"emi\":4500}"))
+                .andExpect(jsonPath("$.code").value("CRD-107"));
+        s = j.body(mvc.perform(post(base + "/credit/obligations").header("Authorization", j.analyst)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"applicantId\":" + primary
+                        + ",\"lender\":\"Patna Employees Co-op Society\",\"loanType\":\"PERSONAL\",\"emi\":4500,"
+                        + "\"outstanding\":60000,\"remarks\":\"Salary slip deduction\"}")).andExpect(status().isOk()));
+        JsonNode declared = null;
+        for (JsonNode o : s.at("/data/obligations")) {
+            if ("DECLARED".equals(o.get("source").asText())) {
+                declared = o;
+            }
+        }
+        assertThat(declared).isNotNull();
+        assertThat(declared.get("emi").decimalValue()).isEqualByComparingTo("4500");
+        assertThat(declared.get("considered").asBoolean()).isTrue();
+        assertThat(s.at("/data/assessmentStale").asBoolean()).isTrue();
+        s = j.body(mvc.perform(post(base + "/eligibility").header("Authorization", j.analyst)));
+        assertThat(s.at("/data/eligibility/inputs/existingEmis").decimalValue()).isEqualByComparingTo("4500");
+        assertThat(jdbc.queryForObject("select count(*) from aud_audit_log where entity_type='LOS_CREDIT' and action = "
+                + "'OBLIGATION_DECLARE'", Long.class)).isGreaterThanOrEqualTo(1L);
         mvc.perform(post(base + "/credit/complete").header("Authorization", j.analyst)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"remarks\":\"Strong profile\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("UNDERWRITING"));

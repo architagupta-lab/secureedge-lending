@@ -21,7 +21,7 @@ import lombok.Getter;
 @Table(name = "doc_document")
 public class Document extends AuditableEntity {
 
-    public enum Status { UPLOADED, VERIFIED, REJECTED }
+    public enum Status { UPLOADED, VERIFIED, REJECTED, ERASED }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -98,6 +98,14 @@ public class Document extends AuditableEntity {
         this.status = Status.VERIFIED;
         this.reviewedAt = now;
         this.reviewRemarks = "System generated";
+    }
+
+    /** DPDP erasure after retention: the file is gone; the row stays (type, dates, hash) for the record. */
+    public void markErased(Instant now) {
+        this.status = Status.ERASED;
+        this.fileName = "erased";
+        this.reviewedAt = now;
+        this.reviewRemarks = "Erased after the retention period (DPDP)";
     }
 
     /** Maker-checker: whoever uploaded a document cannot verify or reject it. */

@@ -84,8 +84,12 @@ class CollectionsIntegrationTest extends PostgresIntegrationTest {
         var bounced = jdbc.queryForMap("""
                 select status, status_reason, content_masked from com_message where loan_account_id = ? and template_code = 'NACH_BOUNCED'""",
                 loanId);
+        java.time.LocalTime nowIst = java.time.LocalTime.now(java.time.ZoneId.of("Asia/Kolkata"));
         if ("SENT".equals(bounced.get("status"))) {
             assertThat((String) bounced.get("content_masked")).contains("could not be collected").contains("Grievance");
+        } else if ("QUEUED".equals(bounced.get("status"))) {
+            // run outside the 08:00-19:00 recovery window: it waits for the next window
+            assertThat(nowIst.isBefore(java.time.LocalTime.of(8, 0)) || !nowIst.isBefore(java.time.LocalTime.of(19, 0))).isTrue();
         } else {
             assertThat(bounced.get("status_reason")).isEqualTo("FREQUENCY_CAP");
         }

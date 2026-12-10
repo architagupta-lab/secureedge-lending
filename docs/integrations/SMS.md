@@ -8,6 +8,8 @@ Port: `platform.integration.api.SmsPort` · Adapters: `Msg24x7SmsAdapter` (real)
 | When | SMS (template code) | Source |
 |---|---|---|
 | Officer sends the KFS acceptance OTP | `KFS_ACCEPT_OTP` | `DocumentationService.sendOtp` (direct, any time) |
+| Application sanctioned / re-sanctioned | `SANCTION_ISSUED` (+ e-mail with sanction letter and KFS) | `CustomerDecisionNotifier` |
+| Application rejected (any stage) | `APPLICATION_REJECTED` (+ rejection letter PDF, e-mailed) | `CustomerDecisionNotifier` |
 | Loan disbursed | `LOAN_DISBURSED` | communication journey |
 | 7 / 3 days before an EMI, customer not on WhatsApp | `EMI_REMINDER` | communication journey (WhatsApp fallback) |
 | 1 day before an EMI (high-risk loans) | `EMI_DUE_TOMORROW` | communication journey |
@@ -19,7 +21,7 @@ Port: `platform.integration.api.SmsPort` · Adapters: `Msg24x7SmsAdapter` (real)
 | EOD failure, AI switch off, call-conduct flag | `OPS_ALERT` to `OPS_ALERT_MOBILES` | `NotificationService.alertOps` |
 
 Texts and DLT template ids: `src/main/resources/templates/notifications/sms_en.properties`
-(`CODE.text`, `CODE.dlt`). `SANCTION_ISSUED` is defined but not sent anywhere.
+(`CODE.text`, `CODE.dlt`); Hindi texts in `sms_hi.properties` (own DLT ids).
 
 ## Settings
 
@@ -107,6 +109,8 @@ Not used by the app: `GET /api/v2/Template` (templates with their DLT ids).
 | `COLLECTION_REMINDER` | `Your loan {#var#} has an overdue amount of Rs {#var#}. Please pay at the earliest to avoid charges. For help call your branch. Grievance: {#var#}, {#var#}, {#var#} - SecureEdge Bank` |
 | `LOAN_CLOSED` | `Your loan {#var#} is closed. Your NOC is ready and original documents will be returned within 30 days. - SecureEdge Bank` |
 | `DOCUMENT_RETURN` | `Loan {#var#}: your original documents are ready for collection at your branch and will be returned by {#var#}. - SecureEdge Bank` |
+| `SANCTION_ISSUED` | `Your loan {#var#} is sanctioned for Rs {#var#} at {#var#}% for {#var#} months. Review the KFS with your branch. - SecureEdge Bank` |
+| `APPLICATION_REJECTED` | `Your loan application {#var#} could not be approved. The reason is in the letter sent to you; you may also ask your branch. - SecureEdge Bank` |
 
 Notes:
 
@@ -115,6 +119,6 @@ Notes:
 * `EMI_REMINDER`'s last variable is "will be auto-debited" or "is payable at branch or online".
 * If the DLT entity is not registered as "SecureEdge Bank", change the sign-off in both `sms_en.properties`
   and the DLT text before registering: they must be identical.
-* Not registered: `SANCTION_ISSUED` (not sent) and `OPS_ALERT` (free text, DLT would reject it; ops alerts
-  go by e-mail, leave `OPS_ALERT_MOBILES` empty).
+* Not registered: `OPS_ALERT` (free text, DLT would reject it; ops alerts go by e-mail, leave `OPS_ALERT_MOBILES` empty).
+* Hindi templates (`sms_hi.properties`) are registered separately, with their own DLT ids.
 * Texts over 160 characters are billed as 2 SMS (the three recovery templates with the grievance line).
