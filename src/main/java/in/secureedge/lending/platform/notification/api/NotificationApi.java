@@ -12,6 +12,16 @@ public interface NotificationApi {
     String sendSms(String mobile, String templateCode, Map<String, String> params, java.util.Set<String> sensitiveKeys,
             String referenceId);
 
+    /**
+     * {@link #sendSms(String, String, Map, Set, String)} in the customer's language (task 36): the Hindi template
+     * (sms_hi.properties, its own DLT id) when {@code language} is {@code hi} and one exists, else English.
+     */
+    String sendSms(String mobile, String templateCode, Map<String, String> params, Set<String> sensitiveKeys,
+            String referenceId, String language);
+
+    /** The template text in a language (falls back to English), params filled in. */
+    String renderSms(String templateCode, Map<String, String> params, String language);
+
     /** True when an approved (DLT-registered) SMS template with this code exists. */
     boolean hasSmsTemplate(String templateCode);
 

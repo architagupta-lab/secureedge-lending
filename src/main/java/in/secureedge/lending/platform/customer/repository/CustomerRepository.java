@@ -9,6 +9,9 @@ import org.springframework.data.jpa.repository.Query;
 
 public interface CustomerRepository extends JpaRepository<Customer, Long> {
 
+    java.util.Optional<Customer> findByCkycNo(String ckycNo);
+
+
     Optional<Customer> findByPanHash(String panHash);
 
     List<Customer> findTop20ByMobileHash(String mobileHash);

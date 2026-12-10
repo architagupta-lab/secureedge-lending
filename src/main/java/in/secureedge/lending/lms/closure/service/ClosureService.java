@@ -70,6 +70,7 @@ public class ClosureService implements ClosureApi, EodJob {
         m.put("loanNo", l.loanNo());
         m.put("customerName", c.name());
         m.put("cif", c.cifNo());
+        m.put("address", customers.communicationAddress(l.customerId()).map(a -> a.singleLine()).orElse(null)); // task 38
         m.put("amount", l.sanctionedAmount());
         m.put("closedOn", date);
         m.put("reason", "FORECLOSED".equals(reason) ? "foreclosed by the borrower" : "repaid in full");

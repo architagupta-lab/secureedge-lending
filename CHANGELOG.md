@@ -1,5 +1,150 @@
 # Changelog
 
+## Unreleased
+### Added
+- Task 41 - Cheque OCR and FRMS screening (Blueprint 4.1, 11), on mocks until the vendor APIs are confirmed:
+  - Cheque OCR: `IdentityVerificationPort.ocrCheque` (Verify Edge; the HTTP path `/cheque/ocr` and field names are ASSUMED like the
+    rest of that contract) with mock and HTTP adapters. New check `CHEQUE_OCR`: `POST /api/v1/los/applications/{id}/kyc/cheque-ocr`
+    (multipart: applicantId + file, JPEG / PNG / PDF, max 5 MB). The image is sent to the vendor and not stored or logged; the account
+    (encrypted) and IFSC read are kept, the holder name is scored like the other checks. A read without a usable account or IFSC goes to review.
+  - FRMS: `FrmsPort` with `MockFrmsAdapter` (mobile ending 0000 hard hit, 1111 alert, 9999 outage) and `UnconfiguredFrmsAdapter`
+    (`secureedge.integration.frms.mode=none`). New check `FRMS`, run automatically after submission (`secureedge.kyc.frms.auto-screen`).
+    CLEAR passes, ALERT goes to an officer, a hard hit fails and cannot be overridden. FRMS giving no answer follows
+    `secureedge.kyc.frms.failure-mode`: `closed` (default) = officer review, `open` = pass, marked "Not screened". An alert or hard hit
+    holds KYC completion even though FRMS is not a required check (add it to `cfg_kyc_requirement` to require a clear screening).
+  - Migration `V202612191100` (`CHEQUE_OCR`, `FRMS` allowed in `los_kyc_verification`). Error codes KYC-117, KYC-118.
+- Task 40 - CKYC search and download (Central KYC Registry, CERSAI), on a mock until the bank has CERSAI access:
+  - `CkycPort` (search by PAN + date of birth, request download OTP, download) with `MockCkycAdapter` (PAN digits 0000 not
+    found, 9999 outage, 1111 partial name, 2222 other person, 3333 date of birth differs; download OTP 123456) and
+    `UnconfiguredCkycAdapter` (`secureedge.integration.ckyc.mode=none`: CKYC goes to officer review).
+  - New check `CKYC` (not required by default): runs automatically for every applicant with a PAN on submission
+    (`secureedge.kyc.ckyc.auto-search`) and on demand via the usual run-check API. A hit is kept in `los_ckyc_record` (JPA).
+  - Download with the customer's consent and the registry's OTP: `POST .../kyc/ckyc/download/request`, `.../download/verify`
+    (3 wrong OTPs lock it; search again for a fresh hit). The record is stored encrypted; the CKYC number is linked to the
+    customer (`cus_customer.ckyc_no`, unique). A number already on another customer, or a different date of birth / name,
+    adds a REVIEW result for the officer. `GET .../kyc/ckyc[/{recordId}]` to view; `POST .../kyc/ckyc/{recordId}/use-address`
+    copies the CKYC address to the customer (PERMANENT or CURRENT, task 38 rules apply).
+  - Migration `V202612191000`; it also adds the index on `los_aadhaar_otp.application_id` missing from `V202612190900`.
+    Upload of new customers to CKYC is not part of this task.
+- Task 39 - Aadhaar OTP eKYC (Blueprint 4.1, 11), on a mock until the bank has its KUA/ASA licence:
+  - `AadhaarPort` (request OTP / verify OTP) with `MockAadhaarAdapter` (OTP 123456; last four digits 0000 not linked,
+    9999 outage, 1111 partial name, 2222 other person) and `UnconfiguredAadhaarAdapter` (`secureedge.integration.aadhaar.mode=none`:
+    every call is "not configured", KYC falls back to the manual check). A real adapter replaces the mock when the licence arrives.
+  - New check `AADHAAR_OTP` (not required by default; add it in `cfg_kyc_requirement` per product) with its own two-step
+    flow: `POST /api/v1/los/applications/{id}/kyc/aadhaar-otp/request` (applicant, Aadhaar number, customer consent) and
+    `.../verify` (OTP request id, OTP). The Aadhaar number is checked (12 digits, Verhoeff), sent to the port and forgotten: only
+    the vendor's OTP transaction id (while pending) and, on success, the vendor's reference token (`vendor_ref`) are kept.
+    It is not in the API log, audit log or any table. Name is scored like the other checks (pass / review / fail); a
+    date-of-birth difference sends it to review. 3 wrong OTPs lock the request (check FAILED), the OTP lives 10 minutes, 5 OTP
+    requests per applicant per day (`secureedge.kyc.aadhaar-otp.*`). Vendor outage = REVIEW, so an officer can verify manually.
+  - Migration `V202612190900` (`los_aadhaar_otp`, `AADHAAR_OTP` allowed in `los_kyc_verification`). KYC officer override
+    now also goes through the central `MakerCheckerApi` (it was missed in task 37).
+- Task 38 - pincode / IFSC masters, customer addresses, remaining unique numbers (JPA entities throughout):
+  - `mst_pincode` (city, district, state, serviceable, negative area) with lookup / search for staff and admin
+    maintenance (`ADMIN_MASTERS:MANAGE`). The negative-area flag changes only through `mst_pincode_change`: one admin
+    requests, a different admin approves or rejects (own maker-checker - the workflow module already depends on masters).
+  - `mst_ifsc` (RBI IFSC directory) with lookup / search and admin maintenance. Penny drop, the IFSC KYC check and
+    branch setup now require an active IFSC from the master (`secureedge.masters.ifsc-validation=FORMAT` relaxes this to
+    a format check until the RBI file is loaded).
+  - `cus_address` (CURRENT / PERMANENT / OFFICE, street lines encrypted, city / state from the pincode master, one
+    communication address): `GET/PUT /api/v1/customers/{id}/addresses[/{type}]`, `POST .../{type}/communication`
+    (`CUSTOMER:ADDRESS_UPDATE`, permission 160). The application's `primaryApplicant.address` (and co-applicant address)
+    is saved as the CURRENT address; submit requires one (LOS-114); negative-area / non-serviceable pincodes are turned
+    away (LOS-115 / LOS-116). Addresses are locked between sanction and disbursal (ADDR-104). The borrower's address is
+    printed on the sanction letter, KFS (English and Hindi), agreement, DP note and NOC.
+  - Unique indexes: customer CKYC number and CBS CIF, staff e-mail, loan CBS account and UMRN, successful disbursal /
+    refund UTR. Dev seed has a few demo pincode / IFSC rows only.
+- Task 37 - role task queue and one central maker-checker check:
+  - `GET /api/v1/tasks/queue?role=&assigned=ALL|UNASSIGNED|MINE`: open tasks of a role (own roles; a supervisor with
+    `TASK:VIEW_ALL` can see any role), inside the data scope and approver level. `POST /tasks/{id}/claim` is atomic (one
+    person wins, the other gets TSK-103), `/release` by the assignee or a supervisor, `/reassign` (`TASK:REASSIGN`) to an
+    active user who holds the role, the level and the branch. `/tasks/my` no longer shows tasks claimed by someone else.
+    Claim, release and reassign are audited (`WF_TASK`). Migration `V202612181900` (wf_task.claimed_at, permissions 151-152).
+  - `MakerCheckerApi.requireDifferentUser` is now the only place the "maker cannot approve" rule is written. The ten
+    modules that each compared user ids themselves (config change, receipt reversal, waiver, manual charge, due-date
+    change, NPA action, benchmark rate, pre-disbursal release, AI switch, conversation scripts) call it, with the same
+    error codes and statuses as before. Every refused self-approval is also written to the audit log
+    (`MAKER_CHECKER` / `SELF_APPROVAL_REFUSED`), which survives the rollback of the refused request.
+- Task 36 - DP note, schedule of charges, bank legal text, Hindi KFS and Hindi SMS:
+  - At sanction the document set now also has a demand promissory note (`dp_note`) and the product's schedule of charges
+    (`schedule_of_charges`, from the task 32 charge master). eSign sends one pack (agreement + DP note + schedule,
+    stored as `ESIGN_PACK`); pre-disbursal has a new `DP_NOTE` check (sets generated before task 36 must be regenerated).
+  - Bank legal clauses (`cfg_legal_clause`, JPA) printed in the agreement (clauses 7+) and the DP note, changed through
+    config maker-checker (type `LEGAL_CLAUSE`): `GET/PUT/DELETE /api/v1/admin/legal-clauses/{documentType}/{language}/{clauseNo}`
+    (`ADMIN_LEGAL:VIEW` / `UPDATE`). Seeded text is marked PLACEHOLDER and the documents show DRAFT until the legal team's
+    wording is approved.
+  - Customer language (`los_language_preference`, JPA): `GET/PUT /api/v1/los/applications/{id}/language` (`LOS_LANGUAGE:SET`).
+    Hindi adds a Hindi KFS (`KFS_LOCAL`, `kfs_hi`) beside the English master and sends the KFS OTP from
+    `sms_hi.properties` (own DLT ids). Changing language before KFS acceptance regenerates the set; after it, LANG-102.
+  - PDF: OpenHTMLtoPDF moved to the maintained `io.github.openhtmltopdf` 1.2.4 (PDFBox 3; `PDDocument.load` ->
+    `Loader.loadPDF`). Hindi pages are laid out by the Java2D renderer and drawn as vector outlines (pdfbox-graphics2d),
+    because PDF text engines break Devanagari conjuncts; the Hindi PDF is not text-searchable. Noto Sans Devanagari (OFL)
+    bundled in `resources/fonts`.
+  - Migration `V202612181800` (permissions 148-150); it also adds the index on `rpt_regulatory_return_run.request_id`
+    missing from `V202612181600`.
+- Task 35 - backdated transactions recompute (Blueprint 5.4c): a receipt posted with a past value date, or an approved
+  receipt reversal, now re-derives what the nightly jobs would have computed since that date, in the same transaction as
+  the posting (`lms/recompute` module, `RecomputeApi`):
+  - DPD history rows and the loan's current DPD (instalment demand minus value-dated receipts, reversals net out as if the
+    receipt never happened); interest accrual rows (opening principal as-of each date, cumulative accrued-not-due);
+  - late-payment (penal) charges that would not have been levied because the instalment was already paid on the levy date:
+    an unpaid one is cancelled (ledger + GL reversed, dedup key released so the nightly job levies it again if the
+    instalment turns overdue after a reversal), a part-paid one is only reported (`penalNeedsReview`);
+  - the borrower's current asset classification is re-run. Past classification rows, provisions and frozen report
+    snapshots are not rewritten (they are what was reported then).
+  - A backdated receipt no longer pays charges levied after its value date. Loans with a restructure / reschedule / ROI reset /
+    due-date change on or after the date, non-serviced loans, and dates beyond `secureedge.lms.recompute.max-backdate-days`
+    (180) are recorded as UNSUPPORTED in `lms_recompute_run` instead of being recomputed. If month-end accrual GL was already
+    posted for the period, the run reports `accrualGlTrueUpRequired` (no automatic GL true-up).
+  - `POST/GET /api/v1/lms/loan-accounts/{id}/recompute` (`LMS_RECOMPUTE:RUN` / `VIEW`); switch off the automatic trigger with
+    `secureedge.lms.recompute.auto=false`.
+- Task 33 - month-end jobs (Blueprint 10.3, 13.1b):
+  - `MonthEndAccrualGlJob` (EOD #80, the blueprint's InterestGlCapitalisationJob): interest accrued since the last due date
+    but not yet due is booked at month-end (Dr `INTEREST_ACCRUED` / Cr `INTEREST_INCOME`, value date = month-end) and
+    `AccrualReversalJob` (#85) reverses it on the first EOD of the next month, because the EMI-due posting then books the
+    whole instalment interest. GL only; the loan ledger is not touched; NPA loans are skipped. Holiday days between business
+    days are accrued. `lms_accrual_gl` (one row per loan and month-end) makes it idempotent. New GL account
+    `INTEREST_ACCRUED` (dev GL code, replace with the bank's). `GET /lms/month-end/accrual-gl?asOf=` (`REPORT:MIS`).
+  - `RegulatoryReturnsJob` (#118): generates every active return of `cfg_regulatory_return` (CRILC_SMA, PROVISIONING,
+    NPA_MOVEMENT, PORTFOLIO) as at the month-end and keeps the run history (`rpt_regulatory_return_run`).
+    `GET /lms/regulatory-returns`, `GET .../{code}/runs`, `POST .../{code}/generate?asOf=&force=` (`REPORT:REGULATORY`);
+    files download with `/reports/requests/{id}/download`. Output is CSV until the bank's XBRL / CIMS formats are known.
+    A failed report is recorded on its run and does not stop EOD.
+  - `MonthEndApi` (platform.batch): one month-end rule for month-end jobs: the last calendar day, or a catch-up on the first
+    EOD after a month-end that had no EOD (holiday, upgrade).
+- Task 32 - charge master and levy points (bank schedule of charges):
+  - Charge master `cfg_charge_type` (name, levy point, GST default, free document copies per financial year, manual
+    allowed): `GET /admin/charge-types[/{code}]`, `PUT|DELETE /admin/charge-types/{code}` through the configuration
+    maker-checker (`/admin/config-changes`). `cfg_product_charge.charge_code` now references it (PCH-107 for unknown codes).
+  - `GET /products/{code}/schedule-of-charges`.
+  - Manual charges with maker-checker: `GET .../charge-requests/available`, `POST|GET .../charge-requests`,
+    `POST .../charge-requests/{rid}/decision` (`lms_charge_request`; permissions `LMS_CHARGE:REQUEST|APPROVE`).
+  - Document copies issued to the customer: `POST|GET .../document-issues` (NOC, SOA, interest certificate, schedule);
+    free within the yearly quota, then the product's document charge (`lms_document_issue`; `LMS_DOCUMENT:ISSUE`).
+  - Automatic levy points: charges configured at DISBURSAL (stamp duty, CERSAI) on full disbursal; DUE_DATE_CHANGE fee on
+    approval of a due-date change. Demo values for the new charges in the dev seed.
+- Task 30 (Blueprint 5.1.6, 8.3, 9.3) - charge waiver, EMI due-date change and floating-rate ROI reset:
+  - Charge waiver with maker-checker: `GET /lms/loan-accounts/{id}/charges`, `POST|GET .../waivers`,
+    `POST .../waivers/{wid}/decision`. `lms_waiver`, `lms_charge.waived`; ledger WAIVER CHARGE CR; GL reverses the levy
+    (Dr charge income, Dr GST payable / Cr charge receivable). Permissions `LMS_WAIVER:REQUEST|APPROVE`.
+  - EMI due-date change with maker-checker: `POST|GET .../due-date-change-requests`, `POST .../{rid}/decision`.
+    New schedule version from the next unraised instalment; EMI and count unchanged; interest for the days moved added
+    to (or taken off) that instalment. `lms_due_date_change`; permissions `LMS_DUE_DATE:REQUEST|APPROVE`.
+  - Benchmark rates with maker-checker: `GET|POST /admin/benchmark-rates`, `POST /admin/benchmark-rates/{id}/decision`
+    (`cfg_benchmark_rate`, permissions `ADMIN_BENCHMARK:VIEW|CREATE|APPROVE`).
+  - ROI reset for floating-rate loans: `GET .../roi-reset/preview`, `POST .../roi-reset`, `POST /lms/roi-resets/run`
+    (bulk, one loan per transaction). New ROI = approved benchmark rate in force + loan spread (fixed on the first
+    reset from the rate at disbursal); CHANGE_EMI or CHANGE_TENURE. Loans now carry `interest_type`, `benchmark`,
+    `spread`, `roi_reset_on` (copied from the product version at handoff); `lms_modification.old_roi|new_roi`.
+    Permission `LMS_ROI_RESET:APPLY`.
+
+## Unreleased
+### Added
+- Task 31, admin APIs with maker-checker and audit: `/api/v1/admin/products/{id}/charges`, `/products/{id}/checklist`,
+  `/scorecards` (immutable versions) and `/delegation-matrix`. Writes return 202 with a PENDING request; another admin
+  approves or rejects under `/api/v1/admin/config-changes` (new `cfg_change_request`, permissions `ADMIN_CONFIG:VIEW` /
+  `ADMIN_CONFIG:APPROVE`). The requester cannot approve their own change (CFG-103).
+
 ## 0.19.0 — 2026-12-02
 ### Added
 - Communication layer `platform.communication` (Blueprint 16.4 – 16.7): journeys / steps (`com_journey`,

@@ -88,12 +88,13 @@ public class WorkflowService implements DelegationApi, TaskApi {
         tasks.findByEntityTypeAndEntityIdAndStatus(entityType, entityId, "OPEN").forEach(t -> t.close(action, userId, now));
     }
 
-    /** GET /tasks/my: open tasks for the user's roles, at their approver level, inside their data scope. */
+    /** GET /tasks/my: open tasks for the user's roles, at their approver level, inside their data scope, not claimed by someone else. */
     @Transactional(readOnly = true)
     public List<Task> myQueue(UserContext user) {
         String branchType = masters.findBranch(user.branchId()).map(BranchDto::type).orElse("BRANCH");
         Optional<Set<Long>> scope = dataScope.accessibleBranchIds(user);
-        return tasks.findQueue(user.roles(), branchType, scope.isEmpty(), scope.orElse(Set.of(-1L)));
+        return tasks.findQueue(user.roles(), branchType, scope.isEmpty(), scope.orElse(Set.of(-1L))).stream()
+                .filter(t -> t.getAssignedUser() == null || t.getAssignedUser().equals(user.userId())).toList();
     }
 
     private static Authority toAuthority(DelegationRule r) {

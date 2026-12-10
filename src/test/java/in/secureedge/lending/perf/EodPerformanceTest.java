@@ -141,7 +141,7 @@ class EodPerformanceTest extends PostgresIntegrationTest {
         String cc = cols("cus_customer", "id", "cif_no", "pan_hash", "mobile_hash", "ckyc_no", "cbs_cif");
         jdbc.update("insert into cus_customer (cif_no, " + cc + ") select 'PERF' || lpad(g::text, 10, '0'), " + cc
                 + " from cus_customer c, generate_series(1, ?) g where c.id = ?", n, cust);
-        String lc = cols("lms_loan_account", "id", "loan_no", "application_id", "customer_id", "cbs_account_no");
+        String lc = cols("lms_loan_account", "id", "loan_no", "application_id", "customer_id", "cbs_account_no", "umrn");
         jdbc.update("insert into lms_loan_account (loan_no, application_id, customer_id, " + lc + ") "
                 + "select 'LN/PERF/' || lpad(g::text, 7, '0'), 900000000 + g, c.id, " + prefix(lc, "l")
                 + " from lms_loan_account l cross join generate_series(1, ?) g"

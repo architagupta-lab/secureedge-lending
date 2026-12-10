@@ -32,6 +32,7 @@ class CbsDisbursalHandler implements OutboxHandler {
 
     private final DisbursalRepository disbursals;
     private final LoanAccountApi loans;
+    private final in.secureedge.lending.lms.charges.api.ChargeApi charges;
     private final ApplicationApi applications;
     private final CustomerApi customers;
     private final CbsPort cbs;
@@ -67,6 +68,10 @@ class CbsDisbursalHandler implements OutboxHandler {
         d.succeeded(utr, today);
         boolean active = loans.bookDisbursal(loan.id(), d.getAmount(), d.getDeductedFee(), d.getDeductedGst(), today,
                 String.valueOf(d.getId()));
+        if (active) {
+            // task 32: charges levied at disbursal on the product's schedule (stamp duty, CERSAI ...), once per loan
+            charges.levyAt("DISBURSAL", loan.id(), loan.productCode(), "DSB:" + loan.id(), loan.sanctionedAmount(), today);
+        }
         audit.record(AUDIT, d.getId(), "SUCCESS", null, Map.of("utr", utr, "attempt", attempt, "loanNo", loan.loanNo()));
         var app = applications.findSummary(loan.applicationId()).orElseThrow();
         if ("READY_FOR_DISBURSAL".equals(app.status())) {

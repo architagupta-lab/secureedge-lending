@@ -175,7 +175,8 @@ class UnderwritingSanctionIntegrationTest extends PostgresIntegrationTest {
         String body = """
                 {"channel":"BRANCH","productCode":"PL_SALARIED","branchCode":"PAT001","requestedAmount":200000,"tenureMonths":24,
                  "purpose":"MEDICAL","primaryApplicant":{"name":"Self Made","dob":"1986-06-06","pan":"%s","mobile":"9812300099",
-                 "employmentType":"SALARIED","monthlyIncome":90000}}""".formatted(LosJourney.pan("4655"));
+                 "employmentType":"SALARIED","monthlyIncome":90000,
+                 "address":{"line1":"12 Gandhi Maidan Road","pincode":"800001"}}}""".formatted(LosJourney.pan("4655"));
         long id = j.body(mvc.perform(post("/api/v1/los/applications").header("Authorization", dual).contentType(JSON)
                 .content(body)).andExpect(status().isCreated())).at("/data/applicationId").asLong();
         j.toCreditAssessmentAs(id, dual);

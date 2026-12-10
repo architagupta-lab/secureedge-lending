@@ -26,7 +26,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 2.4 | Rule-based underwriting, deviations, delegation of powers | Done (0.5) | `platform/rules`, `los/underwriting`, `platform/workflow` |
 | 2.5 | Auto sanction letter, KFS, loan agreement | Done (0.6) | `los/documentation` + templates/documents (PDF, Noto Sans, hash) |
 | 2.6 | Handoff to LMS & CBS | Partial | `ApplicationReadyForDisbursalEvent` published (no PII); LMS consumer + CBS posting in Phase 4 |
-| 2.7 | Repayment schedule, interest accrual, EMI | Partial | dated schedule + BPI, EMI demand, daily accrual done (0.7); month-end accrual GL, NPA income reversal pending |
+| 2.7 | Repayment schedule, interest accrual, EMI | Partial | dated schedule + BPI, EMI demand, daily accrual done (0.7); month-end accrual GL with next-month reversal done (task 33); NPA income reversal pending |
 | 2.8 | NACH, UPI, CASA auto-debit, branch collection | Partial | receipts any mode (0.7); NACH / UPI AutoPay presentation, response ingestion, bounce + re-presentation (0.8, mock sponsor bank); CASA auto-debit pending |
 | 2.9 | Overdue, DPD buckets, field collection | Done (0.11) | DPD + buckets, `lms.collection` cases, allocation, field receipts (web; BC Android app = decision 15.3g) |
 | 2.10 | SMA/NPA tagging (IRACP) | Done (0.9) | `lms.assetclassification`, borrower level, EOD #7 |
@@ -44,6 +44,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 3.3 | Role→permission in DB, never hardcoded | Done | `sec_role_permission`; new perms via new migrations |
 | 3.4 | `@PreAuthorize(hasAuthority(...))` on controllers | Done | every controller |
 | 3.5 | Branch scope checked in service (DataScopeService) | Done | `platform/security/api/DataScopeService` |
+| 3.7 | Role task queue, claim / release / reassign; one central maker-checker rule | Done (task 37) | `TaskQueueService`, `/api/v1/tasks/queue`, `MakerCheckerApi` |
 | 3.6 | Amount limits via DelegationService | Done (0.5) | `DelegationApi.assertCanApprove` (amount + deviation level) |
 | 3.7 | Maker-checker: creator cannot approve | Partial | enforced in KYC override, document review, deviation decision, sanction (SAN-107 tested); checks live in each use-case, not one central workflow component |
 | 3.8 | Every action audited | Done | `AuditApi` in every use-case |
@@ -58,10 +59,10 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 4.1.1a | Draft auto-save | Done | PUT /applications/{id}; web: LoanDetailsCard |
 | 4.1.1b | Duplicate check (PAN + product + open application) | Done | LOS-104 |
 | 4.1.2 | KYC: PAN, mobile→UPI, penny-drop, IFSC | Done | `los/kyc` |
-| 4.1.2a | Aadhaar OTP / offline XML eKYC | Not started | needs KUA/ASA adapter |
-| 4.1.2b | CKYC search/download | Not started | needs CERSAI adapter |
+| 4.1.2a | Aadhaar OTP / offline XML eKYC | Partial (task 39) | OTP flow + reference token on a mock adapter (`AadhaarPort`); real KUA/ASA adapter pending the licence; offline XML not built |
+| 4.1.2b | CKYC search/download | Partial (task 40) | port + mock, search and OTP download; real CERSAI adapter pending |
 | 4.1.2c | Penny-less / hybrid account verification | Partial | port method covers both; mock only |
-| 4.1.2d | Cheque OCR | Not started | Verify Edge / AI 16.2 #2 |
+| 4.1.2d | Cheque OCR | Partial (task 41) | `/kyc/cheque-ocr` + CHEQUE_OCR check on the mock; Verify Edge OCR contract unconfirmed |
 | 4.1.2e | Every result in los_kyc_verification with link to raw response | Done | `int_log_id` → `int_api_log` |
 | 4.1.3 | Documents per cfg_document_checklist; upload → virus scan → storage → verify/reject | Done | `los/documents`, `platform/document` |
 | 4.1.3a | DMS storage | Partial | encrypted filesystem behind `DocumentStoragePort`; S3/MinIO/DMS adapter not built |
@@ -97,7 +98,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 5.3 | Appropriation order (charges → overdue interest → overdue principal → current → excess) | Done (0.7) | `Appropriation` golden tests + lifecycle test |
 | 5.4a | Immutable ledger, reversals only | Done (0.7) | `@Immutable` entity, no setters, DB revoke UPDATE/DELETE for the app role (afterMigrate) |
 | 5.4b | Penal charges not capitalised | Done (0.8) | `lms_charge` separate from principal/interest; flat late-payment charge once per instalment; appropriated first |
-| 5.4c | Backdated transactions recompute DPD/accrual/classification | Partial | backdated receipts allocate as of value date; past DPD history / accruals are not rewritten yet |
+| 5.4c | Backdated transactions recompute DPD/accrual/classification | Done (task 35) | `lms/recompute`: backdated receipt / reversal rewrites DPD history, accrual rows, penal charges and current classification from value-dated ledger facts; schedule-changed loans recorded UNSUPPORTED; GL true-up of already-posted month-end accrual flagged, not automatic |
 | 5.4d | GL posting for every financial transaction, EOD reconciliation | Partial | balanced journals for disbursal, EMI demand, charges, receipts, reversals; EOD GlPostingJob to CBS (0.8); CBS ↔ LMS reconciliation report pending |
 | 5.4e | BusinessDateService.today(), never LocalDate.now() | Done | ArchUnit rule; date rolled by EOD |
 
@@ -159,7 +160,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 
 | ID | Requirement | Status | Evidence / gap |
 |---|---|---|---|
-| 8.1a | sec_*, mst_branch, mst_reason_code, mst_holiday, mst_pincode, mst_ifsc | Partial | mst_holiday added (0.7); mst_pincode, mst_ifsc not created |
+| 8.1a | sec_*, mst_branch, mst_reason_code, mst_holiday, mst_pincode, mst_ifsc | Done | mst_holiday added (0.7); mst_pincode, mst_ifsc, cus_address added (task 38) |
 | 8.1b | cfg_loan_product (versioned) | Done | |
 | 8.1c | cfg_product_charge | Partial | processing fee, penal and bounce charges (0.8); foreclosure / part-prepayment / document charges pending |
 | 8.1d | cfg_document_checklist | Done | |
@@ -216,7 +217,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 10.1c | Flat-rate EMI + APR on reducing basis for KFS | Partial | APR (IRR × 12) done and golden-tested; flat-rate products not built |
 | 10.1d | Broken-period interest | Not started | |
 | 10.2 | Schedule generation, ACTUAL_365 / 30_360, versioned | Partial | dated schedule with BPI, stored versioned (0.7, golden); day-count variants pending |
-| 10.3 | Daily accrual, month-end GL, NPA income reversal | Partial | daily accrual; NPA income reversal to suspense, NPA interest to suspense, cash-basis recognition (0.9); month-end accrual GL pending |
+| 10.3 | Daily accrual, month-end GL, NPA income reversal | Partial | daily accrual; NPA income reversal to suspense, NPA interest to suspense, cash-basis recognition (0.9); month-end accrual GL (booked at month-end, reversed next month) done (task 33) |
 | 10.4 | DPD calculation with tolerance | Done (0.7) | oldest unpaid due above tolerance; DPD 0 on due date (tested) |
 | 10.5 | IRACP classification table (config) | Done (0.9) | `AssetClassifier` (table-driven, boundary tests) + IRACP lifecycle test |
 | 10.6 | FOIR, max EMI, reverse EMI eligible amount, secured min(…), LTV | Done (0.4) | `CreditCalculator`; gold LTV cap / HL slabs via product config only |
@@ -229,9 +230,9 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 
 | ID | System | Status | Evidence / gap |
 |---|---|---|---|
-| 11.1 | Verify Edge (PAN, UPI, penny drop, IFSC) | Partial | adapter + mock + tests; real contract unconfirmed; multiple-UPI, cheque OCR not built |
+| 11.1 | Verify Edge (PAN, UPI, penny drop, IFSC) | Partial | adapter + mock + tests; real contract unconfirmed; cheque OCR on the mock (task 41); multiple-UPI not built |
 | 11.2 | Aadhaar eKYC/OTP | Not started | |
-| 11.3 | CKYC | Not started | |
+| 11.3 | CKYC | Partial (task 40) | port + mock; real CERSAI adapter pending |
 | 11.4 | Credit bureau | Partial (0.4) | port + mock + reuse; real adapter + monthly submission file not built |
 | 11.5 | CBS | Partial | port + mock (idempotent on reference) via outbox; real adapter = decision 15.3b |
 | 11.6 | NPCI eNACH / NACH | Partial | registration (0.6), presentation + response ingestion + re-presentation (0.8) through `NachPort` (mock); sponsor-bank file formats pending; late return after a SUCCESS response (reversal + re-presentation) not handled |
@@ -240,7 +241,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 11.9 | eSign ASP | Partial | port + mock ASP, HMAC-verified idempotent callback, expiry; real ASP adapter pending |
 | 11.10 | SMS / Email / WhatsApp | Done (0.19) | SmsPort (DLT), EmailPort with attachments, WhatsAppPort (Meta templates + 24 h session text, signed webhook), PushPort, VoicePort, PaymentLinkPort - mock adapters in dev, `none` in prod until the bank's providers are wired (channel skipped / fallback used) |
 | 11.11 | DMS / object storage | Partial | encrypted FS adapter |
-| 11.12 | FRMS screening | Not started | |
+| 11.12 | FRMS screening | Partial (task 41) | `FrmsPort` + mock, FRMS check after submission, fail-open/closed by config; real FRMS API pending |
 | 11.13 | DPDP consent platform: block bureau pull without consent | Partial (0.4) | consent captured in `los_consent` and enforced; platform adapter pending |
 | 11.14 | Antivirus (ClamAV) | Done | real-engine tests |
 | 11.r1 | Port + adapter + mock per system | Done | for Verify Edge, bureau, ClamAV, storage |
@@ -277,7 +278,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | ID | Requirement | Status |
 |---|---|---|
 | 13.1 | 13 EOD jobs in order, restartable, idempotent, ShedLock, bat_job_run/error, alerts | Partial | all 13 jobs (0.14: #1 EodPreCheckJob with day lock, #9 + stale drafts, #11 NotificationJob, replaced in 0.19 by ReminderJourneyJob - the 16.4 journey); restart-safe; failure alerts by SMS + e-mail; runbook docs/runbooks/eod-failure.md. Open: #3 presentation lead days (presents on the due date), Spring Batch vs EodRunner decision (6.2h) |
-| 13.1b | Month-end and year-end jobs | Partial | ProvisioningJob (0.9), BureauReportingFileJob (0.13); InterestGlCapitalisationJob, RegulatoryReturnsJob, year-end bulk interest certificates pending (certificates are on demand) |
+| 13.1b | Month-end and year-end jobs | Partial | ProvisioningJob (0.9), BureauReportingFileJob (0.13); MonthEndAccrualGlJob + AccrualReversalJob (the blueprint InterestGlCapitalisationJob) and RegulatoryReturnsJob (CSV; XBRL / CIMS formats wait for the bank) done in task 33; year-end bulk interest certificates pending (certificates are on demand) |
 | 13.1c | Business date roll respecting holidays | Done (0.7) | mst_holiday |
 | 13.2 | Blueprint 13.2 reports (14 lines), async heavy reports | Done (0.13) | `lms.reporting`: APPLICATION_PIPELINE, SANCTION_REGISTER, DEVIATION_REPORT, DISBURSAL_REGISTER, DCB, DPD_SMA, NPA_MOVEMENT, PROVISIONING, PORTFOLIO, NACH, COLLECTION_AGENT, CIC_FILE + CRILC_SMA, AUDIT_ACTIVITY; SOA / interest certificate / NOC PDFs; preview + async CSV + audited download; daily snapshot table |
 | 13.2b | Excel / PDF output for heavy reports | Partial | CSV (UTF-8 BOM, opens in Excel, formula-injection guard); native .xlsx and report-level PDF not built |

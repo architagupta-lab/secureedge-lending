@@ -78,6 +78,11 @@ public class Customer extends AuditableEntity {
     }
 
     /** Fills contact details only where missing; verified KYC fields are not touched. */
+    /** Task 40: the CKYC number confirmed by a CKYC download. */
+    public void linkCkyc(String ckycNumber) {
+        this.ckycNo = ckycNumber;
+    }
+
     public void fillMissingContact(String mobile, String mobileHash, String email) {
         if (this.mobile == null && mobile != null) {
             this.mobile = mobile;

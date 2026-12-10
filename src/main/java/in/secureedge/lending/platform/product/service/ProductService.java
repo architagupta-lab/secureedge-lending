@@ -27,6 +27,7 @@ public class ProductService implements ProductApi {
 
     private final LoanProductRepository products;
     private final ProductJdbcRepository productJdbcRepository;
+    private final in.secureedge.lending.platform.product.repository.ChargeTypeJdbcRepository chargeTypes;
     private final AuditApi audit;
 
     @Override
@@ -45,6 +46,46 @@ public class ProductService implements ProductApi {
     @Transactional(readOnly = true)
     public Optional<ChargeDto> findCharge(String productCode, String chargeCode) {
         return productJdbcRepository.findActiveCharge(productCode, chargeCode).stream().findFirst();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ChargeTypeDto> chargeType(String code) {
+        return chargeTypes.find(code);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<ChargeTypeDto> chargeTypeForDocument(String documentType) {
+        return chargeTypes.findActiveForDocument(documentType);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<String> chargeCodesAt(String levyPoint) {
+        return chargeTypes.activeCodesAt(levyPoint);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ScheduleLine> scheduleOfCharges(String productCode) {
+        return chargeTypes.scheduleOfCharges(productCode).stream().map(r -> new ScheduleLine(
+                (String) r.get("charge_code"), (String) r.get("name"), (String) r.get("description"),
+                (String) r.get("levy_point"), (String) r.get("calc_type"), (java.math.BigDecimal) r.get("value"),
+                (java.math.BigDecimal) r.get("min_amount"), (java.math.BigDecimal) r.get("max_amount"),
+                Boolean.TRUE.equals(r.get("gst_applicable")))).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<RateTerms> rateTerms(Long productId) {
+        return products.findById(productId).map(p -> new RateTerms(p.getInterestType().name(), p.getBenchmark(), p.getSpread()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<BenchmarkRate> benchmarkRate(String benchmark, LocalDate onDate) {
+        return productJdbcRepository.findBenchmarkRate(benchmark, onDate);
     }
 
     @Transactional(readOnly = true)

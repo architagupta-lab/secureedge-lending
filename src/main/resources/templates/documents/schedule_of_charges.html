@@ -1,0 +1,40 @@
+<html xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"/>
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm;
+          @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #888; } }
+  body { font-family: "Noto Sans"; font-size: 9.5pt; color: #1F2430; line-height: 1.4; }
+  h1 { font-size: 15pt; margin: 0 0 2mm 0; color: #D81F2C; }
+  .brand { font-weight: 700; font-size: 12pt; }
+  .muted { color: #6B7280; font-size: 8.5pt; }
+  table { width: 100%; border-collapse: collapse; margin-top: 3mm; }
+  td, th { border: 1px solid #DADDE5; padding: 1.6mm 2mm; vertical-align: top; }
+  th { background: #F4F5F9; text-align: left; font-weight: 700; }
+  .num { text-align: right; }
+</style>
+</head>
+<body>
+<p class="brand" th:text="${bank.name()}">Bank</p>
+<h1>Schedule of charges</h1>
+<p class="muted">Product <b th:text="${product.name()}">Product</b> (<span th:text="${product.code()}">CODE</span>) ·
+application <span th:text="${app.applicationNo()}">APP</span> · sanction <span th:text="${terms.sanctionNo()}">SAN</span>
+· dated <span th:text="${date}">date</span></p>
+<table>
+  <tr><th>Charge</th><th>When it is levied</th><th class="num">Amount</th><th>GST</th></tr>
+  <tr th:each="c : ${charges}">
+    <td><b th:text="${c.name()}">Name</b><br/><span class="muted" th:text="${c.description()}">desc</span></td>
+    <td th:text="${#strings.replace(c.levyPoint(), '_', ' ')}">DISBURSAL</td>
+    <td class="num">
+      <span th:if="${c.calcType() == 'PERCENT'}" th:text="${#numbers.formatDecimal(c.value(), 1, 2) + '%'}">1%</span>
+      <span th:unless="${c.calcType() == 'PERCENT'}" th:text="${fmt.inr(c.value())}">0</span>
+      <span class="muted" th:if="${c.minAmount() != null}" th:text="${' min ' + fmt.inr(c.minAmount())}"></span>
+      <span class="muted" th:if="${c.maxAmount() != null}" th:text="${' max ' + fmt.inr(c.maxAmount())}"></span>
+    </td>
+    <td th:text="${c.gstApplicable() ? 'Plus GST' : 'No GST'}">GST</td>
+  </tr>
+  <tr th:if="${#lists.isEmpty(charges)}"><td colspan="4">No charges other than those in the Key Fact Statement.</td></tr>
+</table>
+<p class="muted">Only the charges listed here and in the Key Fact Statement can be collected. Penal charges are not
+capitalised into principal or interest. The bank gives notice before changing any charge.</p>
+</body>
+</html>

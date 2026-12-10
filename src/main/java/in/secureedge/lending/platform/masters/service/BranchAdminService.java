@@ -25,6 +25,7 @@ public class BranchAdminService {
 
     private final BranchRepository branches;
     private final AuditApi audit;
+    private final MastersService masters;
 
     /** active: null (left out of the request) keeps the branch's current value on update. */
     public record BranchCommand(String code, String name, String ifsc, String type, String parentCode, Boolean active) {
@@ -40,7 +41,7 @@ public class BranchAdminService {
         if (branches.existsByCode(c.code())) {
             throw new BusinessException("MST-101", "Branch code already exists");
         }
-        Branch b = new Branch(c.code(), c.name(), c.ifsc(), c.type(), resolveParent(c.type(), c.parentCode()));
+        Branch b = new Branch(c.code(), c.name(), ifsc(c.ifsc()), c.type(), resolveParent(c.type(), c.parentCode()));
         branches.save(b);
         BranchDto dto = toDto(b);
         audit.record("MST_BRANCH", b.getId(), "CREATE", null, dto);
@@ -58,10 +59,17 @@ public class BranchAdminService {
             throw new BusinessException("MST-103", "A branch cannot be its own parent");
         }
         BranchDto before = toDto(b);
-        b.update(c.name(), c.ifsc(), parentId, c.active() != null ? c.active() : b.isActive());
+        // an unchanged IFSC is kept as is (branches set up before the IFSC master was loaded keep working)
+        String ifsc = java.util.Objects.equals(c.ifsc(), b.getIfsc()) ? b.getIfsc() : ifsc(c.ifsc());
+        b.update(c.name(), ifsc, parentId, c.active() != null ? c.active() : b.isActive());
         BranchDto after = toDto(b);
         audit.record("MST_BRANCH", b.getId(), "UPDATE", before, after);
         return after;
+    }
+
+    /** Task 38: a branch IFSC must be in the IFSC master (customers send money to it). */
+    private String ifsc(String code) {
+        return code == null || code.isBlank() ? null : masters.requireValidIfsc(code);
     }
 
     private Long resolveParent(String type, String parentCode) {

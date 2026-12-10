@@ -14,7 +14,7 @@
 <p class="muted"><span th:text="${branch}">Branch</span> · <span th:text="${closedOn}">date</span></p>
 <h1>No Objection Certificate</h1>
 <p>This is to certify that loan account <b class="nb" th:text="${loanNo}">LN</b> sanctioned to <b th:text="${customerName}">Name</b>
-(CIF <span th:text="${cif}">CIF</span>) has been <span th:text="${reason}">repaid in full</span> on
+(CIF <span th:text="${cif}">CIF</span>)<span th:if="${address != null}" th:text="${', ' + address + ','}"></span> has been <span th:text="${reason}">repaid in full</span> on
 <b th:text="${closedOn}">date</b>, and nothing is due from the borrower under this loan.</p>
 <p>The bank has no objection to the borrower dealing with any security that was offered for this loan. Original
 documents held by the bank will be returned and any charge registered with a registry will be removed within

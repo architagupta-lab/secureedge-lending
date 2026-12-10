@@ -37,6 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Template-based messaging. Templates: templates/notifications/sms_en.properties as
  * {@code CODE.text} (placeholders {name}) and {@code CODE.dlt} (DLT template id, mandatory in India).
+ * Hindi (task 36): sms_hi.properties, same codes, each with its own DLT id (DLT registers every language separately);
+ * a code missing in Hindi is sent in English.
  */
 @Service
 class NotificationService implements NotificationApi {
@@ -52,6 +54,7 @@ class NotificationService implements NotificationApi {
     private final ObjectMapper json;
     private final Clock clock;
     private final Properties templates = new Properties();
+    private final Properties hindi = new Properties();
 
     @Value("${secureedge.notification.window-start:08:00}")
     private LocalTime windowStart;
@@ -75,19 +78,42 @@ class NotificationService implements NotificationApi {
         this.crypto = crypto;
         this.json = json;
         this.clock = clock;
-        try (var r = new InputStreamReader(new ClassPathResource("templates/notifications/sms_en.properties")
-                .getInputStream(), StandardCharsets.UTF_8)) {
-            templates.load(r);
+        load("templates/notifications/sms_en.properties", templates);
+        load("templates/notifications/sms_hi.properties", hindi);
+    }
+
+    private static void load(String resource, Properties into) {
+        try (var r = new InputStreamReader(new ClassPathResource(resource).getInputStream(), StandardCharsets.UTF_8)) {
+            into.load(r);
         } catch (IOException e) {
-            throw new UncheckedIOException("Missing SMS templates", e);
+            throw new UncheckedIOException("Missing SMS templates " + resource, e);
         }
+    }
+
+    /** Hindi when asked for and both its text and DLT id exist; otherwise the English template set. */
+    private Properties templatesFor(String templateCode, String language) {
+        boolean hi = "hi".equals(language) && hindi.getProperty(templateCode + ".text") != null
+                && hindi.getProperty(templateCode + ".dlt") != null;
+        return hi ? hindi : templates;
     }
 
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public String sendSms(String mobile, String templateCode, Map<String, String> params, Set<String> sensitiveKeys,
             String referenceId) {
-        return send(mobile, templateCode, params, sensitiveKeys, referenceId);
+        return send(templates, mobile, templateCode, params, sensitiveKeys, referenceId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public String sendSms(String mobile, String templateCode, Map<String, String> params, Set<String> sensitiveKeys,
+            String referenceId, String language) {
+        return send(templatesFor(templateCode, language), mobile, templateCode, params, sensitiveKeys, referenceId);
+    }
+
+    @Override
+    public String renderSms(String templateCode, Map<String, String> params, String language) {
+        return fill(templatesFor(templateCode, language).getProperty(templateCode + ".text"), templateCode, params);
     }
 
     @Override
@@ -97,7 +123,10 @@ class NotificationService implements NotificationApi {
 
     @Override
     public String renderSms(String templateCode, Map<String, String> params) {
-        String text = templates.getProperty(templateCode + ".text");
+        return fill(templates.getProperty(templateCode + ".text"), templateCode, params);
+    }
+
+    private static String fill(String text, String templateCode, Map<String, String> params) {
         if (text == null) {
             throw new IllegalStateException("No approved SMS template " + templateCode);
         }
@@ -107,10 +136,10 @@ class NotificationService implements NotificationApi {
         return text;
     }
 
-    private String send(String mobile, String templateCode, Map<String, String> params, Set<String> sensitiveKeys,
-            String referenceId) {
-        String text = templates.getProperty(templateCode + ".text");
-        String dlt = templates.getProperty(templateCode + ".dlt");
+    private String send(Properties set, String mobile, String templateCode, Map<String, String> params,
+            Set<String> sensitiveKeys, String referenceId) {
+        String text = set.getProperty(templateCode + ".text");
+        String dlt = set.getProperty(templateCode + ".dlt");
         if (text == null || dlt == null) {
             throw new IllegalStateException("No approved SMS template " + templateCode);
         }
@@ -151,7 +180,7 @@ class NotificationService implements NotificationApi {
                 Map<String, String> params = json.readValue((String) q.get("params"), new TypeReference<Map<String, String>>() { });
                 String keys = (String) q.get("sensitive_keys");
                 Set<String> sensitive = keys == null || keys.isBlank() ? Set.of() : Set.of(keys.split(","));
-                send(crypto.decrypt((String) q.get("mobile_enc")), (String) q.get("template_code"), params, sensitive,
+                send(templates, crypto.decrypt((String) q.get("mobile_enc")), (String) q.get("template_code"), params, sensitive,
                         (String) q.get("reference_id"));
                 notificationJdbcRepository.markSmsQueueSent(id);
                 sent++;

@@ -12,6 +12,12 @@ public final class LosErrors {
     public static final String INVALID_REASON = "LOS-107";
     public static final String INCOMPLETE_APPLICATION = "LOS-108";
     public static final String APPLICANT_AGE = "LOS-109";
+    /** Task 38: the primary applicant needs a current address before submission. */
+    public static final String ADDRESS_REQUIRED = "LOS-114";
+    /** Task 38: the bank does not take applications from a negative-area pincode. */
+    public static final String NEGATIVE_AREA = "LOS-115";
+    /** Task 38: the pincode is outside the bank's service area. */
+    public static final String NOT_SERVICEABLE = "LOS-116";
 
     private LosErrors() {
     }

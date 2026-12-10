@@ -85,8 +85,15 @@ public class DocumentService implements DocumentApi {
     @Transactional
     public DocumentDto generatePdf(String ownerType, Long ownerId, Long partyId, String docType, String template,
             Map<String, Object> model, String fileName) {
-        return storeSystem(ownerType, ownerId, partyId, docType, fileName, pdf.render(template, model), "generated",
-                "GENERATE");
+        return generatePdf(ownerType, ownerId, partyId, docType, template, model, fileName, "en");
+    }
+
+    @Override
+    @Transactional
+    public DocumentDto generatePdf(String ownerType, Long ownerId, Long partyId, String docType, String template,
+            Map<String, Object> model, String fileName, String language) {
+        return storeSystem(ownerType, ownerId, partyId, docType, fileName, pdf.render(template, model, language),
+                "generated", "GENERATE");
     }
 
     @Override

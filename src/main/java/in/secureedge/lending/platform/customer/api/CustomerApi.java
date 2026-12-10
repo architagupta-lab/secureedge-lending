@@ -25,4 +25,27 @@ public interface CustomerApi {
 
     /** Customers registered with this mobile number (inbound WhatsApp / call identification). */
     java.util.List<Long> idsByMobile(String mobile);
+
+    /**
+     * Adds or replaces the customer's address of {@code data.type()} (task 38). The pincode must be active in the pincode
+     * master; city / district / state are taken from it. The first address becomes the communication address.
+     * Fails (ADDR-104) while an {@link AddressChangeGuard} blocks changes. Unchanged data is a no-op.
+     *
+     * @param reason required when an existing address is replaced (audited)
+     */
+    AddressDto saveAddress(Long customerId, AddressData data, String reason);
+
+    java.util.List<AddressDto> addresses(Long customerId);
+
+    /**
+     * Task 40: records the CKYC number confirmed by a CKYC download. A CKYC number belongs to one person: when it is
+     * already on another customer the number is not linked and that customer's CIF is returned (duplicate customer to
+     * be merged by operations).
+     *
+     * @return empty when linked (or already linked), else the CIF of the customer that holds the number
+     */
+    Optional<String> linkCkyc(Long customerId, String ckycNumber);
+
+    /** Where letters and notices go: the communication address (falls back to CURRENT). */
+    Optional<AddressDto> communicationAddress(Long customerId);
 }

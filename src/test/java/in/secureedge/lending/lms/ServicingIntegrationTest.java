@@ -137,7 +137,7 @@ class ServicingIntegrationTest extends PostgresIntegrationTest {
         assertThat(c.at("/data/excess_refund").decimalValue()).isEqualByComparingTo("100");
         byte[] pdf = mvc.perform(get(base + "/noc").header("Authorization", ops)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsByteArray();
-        try (PDDocument d = PDDocument.load(pdf)) {
+        try (PDDocument d = org.apache.pdfbox.Loader.loadPDF(pdf)) {
             assertThat(new PDFTextStripper().getText(d)).contains("No Objection Certificate", l.at("/data/loan/loanNo").asText());
         }
         assertThat(jdbc.queryForObject("select count(*) from int_api_log where system='MANDATE_MOCK' and endpoint='cancel'", Long.class)).isPositive();

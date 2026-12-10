@@ -66,6 +66,14 @@ public class EodJdbcRepository {
                 update bat_job_run set status = ?, processed = ?, failed = ?, ended_at = now() where id = ?""", status, okF, failedF, runId);
     }
 
+    /** Completed runs of a job for business dates in [from, to): none means the job missed that month-end. */
+    public long countCompletedRuns(String jobName, LocalDate fromInclusive, LocalDate toExclusive) {
+        return jdbc.queryForObject("""
+                select count(*) from bat_job_run where job_name = ? and business_date >= ? and business_date < ?
+                and status like 'COMPLETED%'""", Long.class, jobName, java.sql.Date.valueOf(fromInclusive),
+                java.sql.Date.valueOf(toExclusive));
+    }
+
     public Boolean isHoliday(LocalDate holidayDate) {
         return jdbc.queryForObject("select exists (select 1 from mst_holiday where holiday_date = ? and active)", Boolean.class, holidayDate);
     }

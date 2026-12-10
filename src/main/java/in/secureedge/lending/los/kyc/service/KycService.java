@@ -21,7 +21,6 @@ import in.secureedge.lending.los.kyc.model.NameMatcher;
 import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.common.security.UserContext;
 import in.secureedge.lending.platform.common.util.Masking;
-import in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException;
 import in.secureedge.lending.platform.common.exception.BusinessException;
 import in.secureedge.lending.platform.common.exception.NotFoundException;
 import in.secureedge.lending.platform.customer.api.CustomerApi;
@@ -54,7 +53,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @RequiredArgsConstructor
-@EnableConfigurationProperties(KycProperties.class)
+@EnableConfigurationProperties({KycProperties.class, in.secureedge.lending.los.kyc.config.CkycProperties.class,
+        in.secureedge.lending.los.kyc.config.FrmsProperties.class})
 public class KycService implements KycApi {
 
     private static final String AUDIT_ENTITY = "LOS_KYC";
@@ -68,6 +68,16 @@ public class KycService implements KycApi {
     private final UserApi users;
     private final AuditApi audit;
     private final KycProperties props;
+    private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
+    private final in.secureedge.lending.platform.masters.api.MastersApi masters;
+    private final in.secureedge.lending.platform.integration.api.CkycPort ckyc;
+    private final in.secureedge.lending.los.kyc.repository.CkycRecordRepository ckycRecords;
+    private final in.secureedge.lending.los.kyc.config.CkycProperties ckycProps;
+    private final in.secureedge.lending.platform.integration.api.FrmsPort frms;
+    private final in.secureedge.lending.los.kyc.config.FrmsProperties frmsProps;
+
+    /** Largest cheque image accepted (task 41). */
+    static final int MAX_CHEQUE_BYTES = 5 * 1024 * 1024;
 
     /** Bank details for PENNY_DROP; ignored for other checks. Holds a raw account number - do not log. */
     public record BankDetails(String accountNumber, String ifsc) {
@@ -86,7 +96,42 @@ public class KycService implements KycApi {
         return run(app, applicant(applicationId, applicantId), type, bank, user.userId());
     }
 
-    /** Runs PAN for every applicant right after submission (called by the event listener, as SYSTEM). */
+    /**
+     * Task 41: reads the account number, IFSC and holder name from a cheque image (Verify Edge) and scores the holder name
+     * against the applicant. The image is passed to the vendor and not kept; the account and IFSC read are stored (account encrypted).
+     */
+    @Transactional
+    public Long runChequeOcr(Long applicationId, Long applicantId, byte[] image, UserContext user) {
+        ApplicationSummaryDto app = applications.getVisible(applicationId, user);
+        assertKycStage(app);
+        ChequeImage cheque = ChequeImage.of(image);
+        return run(app, applicant(applicationId, applicantId), CheckType.CHEQUE_OCR, null, cheque, user.userId());
+    }
+
+    /** A validated cheque image: JPEG, PNG or PDF by its first bytes, at most {@link #MAX_CHEQUE_BYTES}. */
+    record ChequeImage(byte[] content, String contentType) {
+        static ChequeImage of(byte[] b) {
+            if (b == null || b.length < 4 || b.length > MAX_CHEQUE_BYTES) {
+                throw new BusinessException(KycErrors.CHEQUE_FILE, "The cheque file is missing, empty or larger than 5 MB");
+            }
+            String type;
+            if (b[0] == '%' && b[1] == 'P' && b[2] == 'D' && b[3] == 'F') {
+                type = "application/pdf";
+            } else if ((b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') {
+                type = "image/png";
+            } else if ((b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF) {
+                type = "image/jpeg";
+            } else {
+                throw new BusinessException(KycErrors.CHEQUE_FILE, "The cheque must be a JPEG, PNG or PDF file");
+            }
+            return new ChequeImage(b, type);
+        }
+    }
+
+    /**
+     * Runs PAN for every applicant right after submission (called by the event listener, as SYSTEM), and the CKYC search
+     * (task 40, {@code secureedge.kyc.ckyc.auto-search}) for applicants that have a PAN.
+     */
     @Transactional
     public void runInitialChecks(Long applicationId) {
         ApplicationSummaryDto app = applications.findSummary(applicationId)
@@ -96,6 +141,13 @@ public class KycService implements KycApi {
         }
         for (ApplicantRef a : applications.applicants(applicationId)) {
             run(app, a, CheckType.PAN, null, null);
+            if (Boolean.TRUE.equals(ckycProps.autoSearch()) && customers.findForVerification(a.customerId())
+                    .map(p -> p.pan() != null && !p.pan().isBlank()).orElse(false)) {
+                run(app, a, CheckType.CKYC, null, null);
+            }
+            if (frmsProps.autoScreen()) {
+                run(app, a, CheckType.FRMS, null, null);
+            }
         }
     }
 
@@ -104,10 +156,8 @@ public class KycService implements KycApi {
             UserContext user) {
         ApplicationSummaryDto app = applications.getVisible(applicationId, user);
         assertKycStage(app);
-        if (Objects.equals(app.createdBy(), user.userId())) {
-            throw new AccessDeniedBusinessException(KycErrors.MAKER_CHECKER,
-                    "Maker-checker: the user who created the application cannot override its KYC results");
-        }
+        makerChecker.requireDifferentUser(app.createdBy(), user.userId(), KycErrors.MAKER_CHECKER,
+                "Maker-checker: the user who created the application cannot override its KYC results");
         KycVerification v = verifications.findById(verificationId)
                 .filter(x -> x.getApplicationId().equals(applicationId))
                 .orElseThrow(() -> new NotFoundException(KycErrors.NOT_FOUND, "Verification not found"));
@@ -129,7 +179,8 @@ public class KycService implements KycApi {
         KycViews.Summary s = summarize(app, user);
         if (!s.allRequiredPassed()) {
             List<String> missing = s.applicants().stream().flatMap(a -> a.checks().stream()
-                            .filter(c -> c.required() && !"PASSED".equals(c.state()))
+                            .filter(c -> (c.required() || "FRMS".equals(c.checkType())) && !"PASSED".equals(c.state())
+                                    && !("NOT_RUN".equals(c.state()) && !c.required()))
                             .map(c -> a.name() + ": " + c.checkType()))
                     .toList();
             throw new BusinessException(KycErrors.INCOMPLETE, "Required checks not passed: " + String.join(", ", missing));
@@ -174,41 +225,120 @@ public class KycService implements KycApi {
     // ------------------------------------------------------------------ internals
 
     private Long run(ApplicationSummaryDto app, ApplicantRef applicant, CheckType type, BankDetails bank, Long userId) {
+        return run(app, applicant, type, bank, null, userId);
+    }
+
+    private Long run(ApplicationSummaryDto app, ApplicantRef applicant, CheckType type, BankDetails bank, ChequeImage cheque,
+            Long userId) {
         CustomerVerificationData person = customers.findForVerification(applicant.customerId())
                 .orElseThrow(() -> new IllegalStateException("Customer missing for applicant " + applicant.applicantId()));
         String ref = app.applicationNo() + "/" + applicant.applicantId() + "/" + type;
+        in.secureedge.lending.platform.integration.api.CkycPort.SearchResult ckycHit = null;
+        IdentityVerificationPort.ChequeOcrResult ocr = null;
+        in.secureedge.lending.platform.integration.api.FrmsPort.FrmsResult screening = null;
         CheckResult r = switch (type) {
             case PAN -> verifyEdge.verifyPan(person.pan(), person.name(), person.dob(), ref);
             case UPI_NAME -> verifyEdge.mobileToUpiName(person.mobile(), person.name(), ref);
             case PENNY_DROP -> {
                 requireBank(bank);
-                yield verifyEdge.verifyBankAccount(bank.accountNumber(), bank.ifsc().toUpperCase(), person.name(), ref);
+                // task 38: a wrong IFSC is stopped here, before a paid provider call / a mandate or disbursal that bounces
+                yield verifyEdge.verifyBankAccount(bank.accountNumber(), masters.requireValidIfsc(bank.ifsc()), person.name(), ref);
             }
+            case CKYC -> {
+                if (person.pan() == null || person.pan().isBlank()) {
+                    throw new BusinessException(KycErrors.CKYC_NO_PAN, "The customer has no PAN: CKYC cannot be searched");
+                }
+                ckycHit = ckyc.search(person.pan(), person.dob(), person.name(), ref);
+                yield ckycHit.toCheckResult();
+            }
+            case CHEQUE_OCR -> {
+                if (cheque == null) {
+                    throw new BusinessException(KycErrors.USE_CHEQUE_FLOW,
+                            "Cheque OCR needs the cheque image: use /kyc/cheque-ocr");
+                }
+                ocr = verifyEdge.ocrCheque(cheque.content(), cheque.contentType(), person.name(), ref);
+                yield ocr.toCheckResult();
+            }
+            case FRMS -> {
+                screening = frms.screen(new in.secureedge.lending.platform.integration.api.FrmsPort.FrmsRequest(ref,
+                        person.name(), person.pan(), person.dob(), person.mobile()));
+                // the screening itself worked unless FRMS gave no answer; the decision is applied below
+                yield new CheckResult(screening.decision() == in.secureedge.lending.platform.integration.api.FrmsPort
+                        .Decision.ERROR ? VerificationStatus.ERROR : VerificationStatus.VERIFIED, null, screening.caseRef(),
+                        screening.apiLogId(), screening.message());
+            }
+            case AADHAAR_OTP -> throw new BusinessException(KycErrors.USE_AADHAAR_FLOW,
+                    "Aadhaar OTP is a two-step check: use /kyc/aadhaar-otp/request and /kyc/aadhaar-otp/verify");
             case IFSC -> {
                 if (bank == null || bank.ifsc() == null || bank.ifsc().isBlank()) {
                     throw new BusinessException(KycErrors.BANK_DETAILS_REQUIRED, "IFSC is required");
                 }
-                yield verifyEdge.lookupIfsc(bank.ifsc().toUpperCase(), ref);
+                yield verifyEdge.lookupIfsc(masters.requireValidIfsc(bank.ifsc()), ref);
             }
         };
         Integer score = type.isNameMatched() && r.status() == VerificationStatus.VERIFIED
                 ? NameMatcher.score(person.name(), r.nameReturned()) : null;
-        KycOutcome outcome = outcome(r.status(), score, type);
+        KycOutcome outcome = screening != null ? frmsOutcome(screening) : outcome(r.status(), score, type);
+        // FRMS keeps its own decision as the provider status: a hard hit (BLOCK) is not "VERIFIED", so it cannot be overridden
+        String providerStatus = screening != null ? screening.decision().name() : r.status().name();
+        String message = screening != null ? frmsMessage(screening, outcome) : r.message();
+        boolean chequeRead = ocr != null && ocr.readable() && r.status() == VerificationStatus.VERIFIED;
+        String storedAccount = type == CheckType.PENNY_DROP ? bank.accountNumber() : chequeRead ? ocr.accountNumber() : null;
+        String storedIfsc = chequeRead ? ocr.ifsc()
+                : bank == null || bank.ifsc() == null ? null : bank.ifsc().toUpperCase();
         KycVerification v = verifications.save(new KycVerification(app.id(), applicant.applicantId(), type,
-                r.status().name(), outcome, score, r.nameReturned(), r.message(),
-                type == CheckType.PENNY_DROP ? bank.accountNumber() : null,
-                bank == null || bank.ifsc() == null ? null : bank.ifsc().toUpperCase(), r.vendorRef(), r.apiLogId(),
-                userId));
+                providerStatus, outcome, score, r.nameReturned(), message, storedAccount, storedIfsc, r.vendorRef(),
+                r.apiLogId(), userId));
         Map<String, Object> auditValue = new LinkedHashMap<>();
         auditValue.put("applicationId", app.id());
         auditValue.put("applicantId", applicant.applicantId());
         auditValue.put("checkType", type.name());
-        auditValue.put("providerStatus", r.status().name());
+        auditValue.put("providerStatus", providerStatus);
         auditValue.put("outcome", outcome.name());
         auditValue.put("matchScore", score);
-        auditValue.put("account", type == CheckType.PENNY_DROP ? Masking.last4(bank.accountNumber()) : null);
+        auditValue.put("account", storedAccount == null ? null : Masking.last4(storedAccount));
         audit.record(AUDIT_ENTITY, v.getId(), "RUN_" + type.name(), null, auditValue);
+        if (ckycHit != null) {
+            recordCkycHit(app, applicant, v, ckycHit);
+        }
         return v.getId();
+    }
+
+    /** Task 40: a new search replaces the applicant's earlier hits; a hit is kept so it can be downloaded. */
+    private void recordCkycHit(ApplicationSummaryDto app, ApplicantRef applicant, KycVerification v,
+            in.secureedge.lending.platform.integration.api.CkycPort.SearchResult hit) {
+        ckycRecords.findByApplicantIdAndStatusIn(applicant.applicantId(), java.util.EnumSet.of(
+                        in.secureedge.lending.los.kyc.model.CkycRecord.Status.FOUND,
+                        in.secureedge.lending.los.kyc.model.CkycRecord.Status.OTP_SENT))
+                .forEach(old -> old.mark(in.secureedge.lending.los.kyc.model.CkycRecord.Status.SUPERSEDED));
+        if (hit.status() == VerificationStatus.VERIFIED) {
+            ckycRecords.save(new in.secureedge.lending.los.kyc.model.CkycRecord(app.id(), applicant.applicantId(),
+                    applicant.customerId(), v.getId(), hit.searchRef(), hit.maskedCkycNo(), hit.kycDate()));
+        }
+    }
+
+    /**
+     * Task 41: CLEAR passes, ALERT goes to an officer, a hard hit fails (not overridable). No answer from FRMS follows
+     * {@code secureedge.kyc.frms.failure-mode}: closed = officer review, open = pass (and the message says it was not screened).
+     */
+    private KycOutcome frmsOutcome(in.secureedge.lending.platform.integration.api.FrmsPort.FrmsResult f) {
+        return switch (f.decision()) {
+            case CLEAR -> KycOutcome.PASSED;
+            case ALERT -> KycOutcome.REVIEW;
+            case BLOCK -> KycOutcome.FAILED;
+            case ERROR -> frmsProps.failOpen() ? KycOutcome.PASSED : KycOutcome.REVIEW;
+        };
+    }
+
+    private static String frmsMessage(in.secureedge.lending.platform.integration.api.FrmsPort.FrmsResult f, KycOutcome outcome) {
+        String text = f.message();
+        if (f.decision() == in.secureedge.lending.platform.integration.api.FrmsPort.Decision.ERROR
+                && outcome == KycOutcome.PASSED) {
+            text = "Not screened: " + (text == null ? "FRMS gave no answer" : text) + " (fail-open)";
+        } else if (f.riskScore() != null && f.decision() != in.secureedge.lending.platform.integration.api.FrmsPort.Decision.CLEAR) {
+            text = "Risk score " + f.riskScore() + (text == null ? "" : ": " + text);
+        }
+        return text;
     }
 
     /** Maps provider status + name score to PASSED / REVIEW / FAILED (bands in KycProperties). */
@@ -249,6 +379,9 @@ public class KycService implements KycApi {
                 boolean isReq = req.contains(t);
                 if (isReq && !"PASSED".equals(state)) {
                     allPassed = false;
+                }
+                if (t == CheckType.FRMS && !isReq && !"PASSED".equals(state) && !"NOT_RUN".equals(state)) {
+                    allPassed = false; // a fraud alert or hard hit holds KYC even when FRMS is not a required check
                 }
                 checks.add(new CheckRow(t.name(), isReq, state, latest == null ? null : attempt(latest, deciders),
                         attempts.size()));

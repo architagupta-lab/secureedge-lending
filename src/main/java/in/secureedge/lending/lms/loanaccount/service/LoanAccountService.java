@@ -51,6 +51,8 @@ public class LoanAccountService implements LoanAccountApi {
     private final AuditApi audit;
     private final LmsProperties props;
     private final LoanAccountJdbcRepository loanAccountJdbcRepository;
+    private final HistoryRebuildService historyRebuild;
+    private final in.secureedge.lending.platform.product.api.ProductApi products;
 
     /** LOS -> LMS handoff (Blueprint 11.2 step 2). Idempotent: one loan per application. */
     @Transactional
@@ -67,6 +69,7 @@ public class LoanAccountService implements LoanAccountApi {
                 .branchId(e.branchId()).sanctionedAmount(e.amount()).roi(e.roi()).tenureMonths(e.tenureMonths())
                 .emiAmount(e.emi()).processingFee(e.processingFee()).feeGst(e.feeGst()).emiDay(props.emiDay())
                 .mandateType(e.mandateType()).umrn(e.umrn()).build());
+        products.rateTerms(e.productId()).ifPresent(t -> l.floatingTerms(t.interestType(), t.benchmark()));
         audit.record(AUDIT, l.getId(), "CREATED", null, Map.of("loanNo", loanNo, "applicationId", e.applicationId(),
                 "sanctionNo", e.sanctionNo(), "amount", e.amount()));
         return l.getId();
@@ -178,6 +181,23 @@ public class LoanAccountService implements LoanAccountApi {
 
     @Override
     @Transactional
+    public void bookWaiver(Long loanId, String waiverRef, String chargeCode, BigDecimal base, BigDecimal gst,
+            LocalDate valueDate) {
+        LoanAccount l = loans.findByIdForUpdate(loanId).orElseThrow();
+        BigDecimal total = base.add(gst);
+        if (total.compareTo(ledger.net(loanId, "CHARGE")) > 0) {
+            throw new IllegalStateException("Waiver exceeds the charges outstanding on loan " + l.getLoanNo());
+        }
+        String txn = "WVR-" + waiverRef;
+        ledger.save(new LedgerEntry(loanId, txn, "WAIVER", "CHARGE", "CR", total, valueDate, businessDate.today(),
+                chargeCode + " waiver " + waiverRef, null));
+        accounting.post(txn, l.getBranchId(), valueDate, List.of(Line.dr("CHARGE_INCOME", base), Line.dr("GST_PAYABLE", gst),
+                Line.cr("CHARGE_RECEIVABLE", total)));
+        audit.record(AUDIT, loanId, "CHARGE_WAIVED", null, Map.of("waiver", waiverRef, "code", chargeCode, "amount", total));
+    }
+
+    @Override
+    @Transactional
     public void reverseAllocations(Long loanId, String receiptRef, LocalDate valueDate, List<Booking> bookings) {
         LocalDate today = businessDate.today();
         for (Booking b : bookings) {
@@ -227,6 +247,26 @@ public class LoanAccountService implements LoanAccountApi {
                 .map(InstallmentDue::getDueDate).filter(d -> !d.isAfter(date)).max(LocalDate::compareTo)
                 .orElse(LocalDate.of(1900, 1, 1));
         loanAccountJdbcRepository.upsertInterestAccrual(loanId, date, principal, l.getRoi(), amount, amount, loanId, lastDue, date);
+    }
+
+    @Override
+    @Transactional
+    public HistoryRebuild rebuildHistory(Long loanId, LocalDate from, LocalDate today) {
+        HistoryRebuild r = historyRebuild.rebuild(loanId, from, today);
+        updateDpd(loanId, today); // current DPD (and today's history row) from the corrected instalment state
+        return r;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public java.util.Map<Integer, LocalDate> clearedOn(Long loanId) {
+        return historyRebuild.clearedOn(loanId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> recomputeBlocker(Long loanId, LocalDate from) {
+        return historyRebuild.blocker(loanId, from);
     }
 
     /** DPD = business date - due date of the oldest unpaid instalment above tolerance (Blueprint 10.4). */
@@ -334,6 +374,63 @@ public class LoanAccountService implements LoanAccountApi {
         l.rescheduled(newEmi, f.nextInstallmentNo() - 1 + remaining, version, s.maturityDate());
         audit.record(AUDIT, loanId, "SCHEDULE_V" + version, null, Map.of("reason", reason, "emi", newEmi,
                 "remaining", remaining, "maturity", s.maturityDate()));
+    }
+
+    @Override
+    @Transactional
+    public LocalDate changeDueDay(Long loanId, int newEmiDay, LocalDate firstDue, BigDecimal adjustment, String reason) {
+        LoanAccount l = loans.findByIdForUpdate(loanId).orElseThrow();
+        ServicingFacts f = facts(loanId);
+        BigDecimal principal = ledger.net(loanId, "PRINCIPAL");
+        BigDecimal principalDue = dues.findByLoanAccountIdOrderByDueDateAscInstallmentNoAsc(loanId).stream()
+                .map(InstallmentDue::principalOutstanding).reduce(BigDecimal.ZERO, BigDecimal::add);
+        var s = DatedScheduleCalculator.continuing(Money.of(principal.subtract(principalDue)), new Rate(l.getRoi()),
+                f.remainingInstallments(), Money.of(l.getEmiAmount()), firstDue, newEmiDay, f.nextInstallmentNo());
+        int version = l.getScheduleVersion() + 1;
+        boolean first = true;
+        for (var r : s.rows()) {
+            BigDecimal adj = first ? adjustment : BigDecimal.ZERO;
+            schedule.save(new ScheduleRow(loanId, version, r.number(), r.dueDate(), r.opening().amount(), r.principal().amount(),
+                    r.interest().amount().add(adj), r.emi().amount().add(adj), r.closing().amount()));
+            first = false;
+        }
+        int oldDay = l.getEmiDay();
+        l.dueDayChanged(newEmiDay, version, s.maturityDate());
+        audit.record(AUDIT, loanId, "SCHEDULE_V" + version, Map.of("emiDay", oldDay),
+                Map.of("reason", reason, "emiDay", newEmiDay, "firstDue", firstDue, "adjustment", adjustment,
+                        "maturity", s.maturityDate()));
+        return s.maturityDate();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public FloatingTerms floatingTerms(Long loanId) {
+        LoanAccount l = loans.findById(loanId).orElseThrow();
+        return new FloatingTerms(l.getInterestType(), l.getBenchmark(), l.getSpread(), l.getRoiResetOn(),
+                loanAccountJdbcRepository.getFirstDisbursalDate(loanId));
+    }
+
+    @Override
+    @Transactional
+    public void fixSpread(Long loanId, BigDecimal spread) {
+        loans.findByIdForUpdate(loanId).orElseThrow().fixSpread(spread);
+    }
+
+    @Override
+    @Transactional
+    public void resetRoi(Long loanId, BigDecimal newRoi, BigDecimal newEmi, int remaining, LocalDate on, String reason) {
+        LoanAccount l = loans.findByIdForUpdate(loanId).orElseThrow();
+        BigDecimal oldRoi = l.getRoi();
+        l.roiReset(newRoi, on);
+        reschedule(loanId, newEmi, remaining, reason);
+        audit.record(AUDIT, loanId, "ROI_RESET", Map.of("roi", oldRoi), Map.of("roi", newRoi, "emi", newEmi,
+                "remaining", remaining, "on", on));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Long> floatingLoanIds(String benchmark) {
+        return loans.floatingIds(benchmark, SERVICED);
     }
 
     @Override

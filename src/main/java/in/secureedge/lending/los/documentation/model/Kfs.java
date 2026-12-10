@@ -60,6 +60,18 @@ public class Kfs extends AuditableEntity {
     @Column(nullable = false)
     private String language;
 
+    /** Task 36: demand promissory note, signed with the agreement in one eSign pack. */
+    @Column(name = "dp_note_doc_id")
+    private Long dpNoteDocId;
+
+    /** Task 36: the product's schedule of charges handed over with the KFS. */
+    @Column(name = "charges_doc_id")
+    private Long chargesDocId;
+
+    /** Task 36: KFS in the customer's language (Hindi); the English KFS stays the master copy. */
+    @Column(name = "kfs_local_doc_id")
+    private Long kfsLocalDocId;
+
     @jakarta.persistence.Enumerated(jakarta.persistence.EnumType.STRING)
     @Column(nullable = false)
     private Status status;
@@ -91,7 +103,8 @@ public class Kfs extends AuditableEntity {
     @Builder
     @SuppressWarnings("checkstyle:ParameterNumber")
     Kfs(Long applicationId, Long sanctionId, Long kfsDocId, Long sanctionLetterDocId, Long agreementDocId,
-            BigDecimal apr, BigDecimal netDisbursed, BigDecimal totalInterest, BigDecimal totalPayable, String language) {
+            BigDecimal apr, BigDecimal netDisbursed, BigDecimal totalInterest, BigDecimal totalPayable, String language,
+            Long dpNoteDocId, Long chargesDocId, Long kfsLocalDocId) {
         this.applicationId = applicationId;
         this.sanctionId = sanctionId;
         this.kfsDocId = kfsDocId;
@@ -102,6 +115,9 @@ public class Kfs extends AuditableEntity {
         this.totalInterest = totalInterest;
         this.totalPayable = totalPayable;
         this.language = language;
+        this.dpNoteDocId = dpNoteDocId;
+        this.chargesDocId = chargesDocId;
+        this.kfsLocalDocId = kfsLocalDocId;
         this.status = Status.GENERATED;
     }
 
