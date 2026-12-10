@@ -166,6 +166,35 @@ public class CreditService implements in.secureedge.lending.los.credit.api.Credi
         audit.record(AUDIT, saved.getId(), "BUREAU_PULL", null, v);
     }
 
+    /**
+     * An EMI the customer pays that the bureau does not show (informal / co-operative / employer loan, a loan too new for
+     * the bureau). Counted in FOIR like a bureau EMI; it survives a bureau re-pull, can be excluded with a reason like any
+     * other, and is never deleted (audit). Changes the inputs, so the assessment must be run again.
+     */
+    @Transactional
+    public Long declareObligation(Long appId, Long applicantId, String lender, String loanType, BigDecimal emi,
+            BigDecimal outstanding, String remarks, UserContext user) {
+        stage(appId, user);
+        income(appId, applicantId);
+        if (emi == null || emi.signum() <= 0) {
+            throw new BusinessException("CRD-108", "The EMI must be more than zero");
+        }
+        require(outstanding == null || outstanding.signum() >= 0, "CRD-108", "The outstanding amount cannot be negative");
+        ExistingObligation o = obligations.save(new ExistingObligation(appId, applicantId, null, lender.trim(),
+                loanType.trim(), emi.setScale(2, java.math.RoundingMode.HALF_UP),
+                (outstanding == null ? BigDecimal.ZERO : outstanding).setScale(2, java.math.RoundingMode.HALF_UP), "DECLARED"));
+        Map<String, Object> v = new LinkedHashMap<>();
+        v.put("applicationId", appId);
+        v.put("applicantId", applicantId);
+        v.put("lender", o.getLender());
+        v.put("loanType", o.getLoanType());
+        v.put("emi", o.getEmi());
+        v.put("outstanding", o.getOutstanding());
+        v.put("remarks", remarks == null ? "" : remarks.trim());
+        audit.record(AUDIT, o.getId(), "OBLIGATION_DECLARE", null, v);
+        return o.getId();
+    }
+
     @Transactional
     public void setObligationConsidered(Long appId, Long obligationId, boolean considered, String reason,
             UserContext user) {

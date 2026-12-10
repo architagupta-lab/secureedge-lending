@@ -68,7 +68,7 @@ public class DocumentationService implements DocumentationApi {
     static final String OWNER = "LOS_APPLICATION";
     private static final String AUDIT = "LOS_DOCUMENTATION";
     private static final Set<String> DOC_TYPES = Set.of("SANCTION_LETTER", "KFS", "KFS_LOCAL", "LOAN_AGREEMENT", "DP_NOTE",
-            "SCHEDULE_OF_CHARGES", "ESIGN_PACK", "SIGNED_AGREEMENT");
+            "SCHEDULE_OF_CHARGES", "ESIGN_PACK", "SIGNED_AGREEMENT", "REJECTION_LETTER");
 
     private final ApplicationApi applications;
     private final SanctionApi sanctions;

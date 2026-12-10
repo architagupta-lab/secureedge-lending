@@ -48,7 +48,12 @@ acceptance (HMAC-verified idempotent callback); e-NACH / UPI AutoPay mandate on 
 pre-disbursal checklist with condition clearing; READY_FOR_DISBURSAL with the LMS handoff event.
 Providers (SMS, eSign ASP, NACH sponsor bank) are mocks until the bank's contracts are available.
 
-**LOS is functionally complete: capture → ready for disbursal.**
+**LOS is functionally complete: capture → ready for disbursal → DISBURSED.** Since 0.19: Aadhaar OTP, CKYC, cheque OCR
+and FRMS checks; DP note, schedule of charges, Hindi KFS, legal clauses by admin API; customer told of every credit
+decision (rejection letter with the main reason + SMS + e-mail; sanction SMS + e-mail with sanction letter and KFS);
+customer-declared obligations in FOIR; document checklist by employment type; documents on S3 or the filesystem.
+What is left for LOS is the bank's inputs and vendor contracts (Verify Edge IP whitelist, DLT template ids, KUA/ASA,
+CERSAI, eSign ASP, NACH sponsor bank, FRMS, bureau, legal text) and the optional items listed under Known gaps.
 
 **§16.4 – 16.7 communication layer (0.19):** reminder and collection journey (disbursal, due − 7 / − 3 / − 1, bounce,
 DPD buckets, broken promise, closure) across SMS, WhatsApp, e-mail, push, voice bot and tele-caller hand-off, with every
@@ -112,10 +117,9 @@ For the full requirement-by-requirement picture see **docs/REQUIREMENTS_TRACEABI
 
 ## Known gaps / follow-ups in what is built
 
-* Credit: declared (non-bureau) obligations and DSCR for business loans are not built; scorecard and
-  product FOIR/LTV are configured by migration (admin APIs for scorecards come with Phase 1 admin work).
-* Document checklist has no employment-type condition yet (e.g. ITR only for self-employed); add a
-  column to `cfg_document_checklist` when the bank's policy needs it.
+* Credit: DSCR for business (MSME) loans is not built - needed only when an MSME product is launched.
+* Online channel (customer self-service, `CUSTOMER` role) - not built; needs the bank's decision and the web app.
+* Aadhaar offline XML eKYC - not built (OTP eKYC is).
 * Large files are held in memory during upload (10 MB cap keeps this safe); streaming can come with S3.
 * KYC "manual verification task" is represented by the REVIEW state in the KYC panel; a generic
   work queue (`wf_task`) arrives with the workflow module.

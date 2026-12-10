@@ -98,6 +98,7 @@ to quote to support.
 | CRD-105 | 422 | Run eligibility and scorecard before sending on |
 | CRD-106 | 422 | Inputs changed after the last assessment — run it again |
 | CRD-107 | 422 | Applicant is not on this application |
+| CRD-108 | 422 | Declared obligation: EMI must be more than zero, outstanding not negative |
 | CRD-404 | 404 | Obligation not found |
 | RUL-101 | 422 | Deviation rule needs a level 1–3 |
 | RUL-102 | 422 | Hard-reject rule needs a rejection reason code |
@@ -305,6 +306,7 @@ to quote to support.
 | CFG-404 | 404 | Config change request not found |
 | PCH-101..106 | 422 | Product charge admin: code, calcType, value, amount limits, changed since request, deactivate non-active |
 | CHK-101..105 | 422 | Document checklist admin: applicant role, document type, mandatory / sort order, changed since request, deactivate non-active |
+| CHK-106 | 422 | Document checklist admin: unknown or inactive employment type |
 | SCD-101..106 | 422 | Scorecard definition: code, parameters, weights (sum 100), bands, band coverage, grades |
 | SCD-107 | 422 | Cannot deactivate the only active default scorecard |
 | SCD-108 | 422 | New version must start today or later and after the latest version |

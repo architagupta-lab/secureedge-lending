@@ -12,16 +12,20 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class ChecklistAdminJdbcRepository {
 
-    /** One checklist row, active or not. {@code productCode} null = default for every product. */
+    /**
+     * One checklist row, active or not. {@code productCode} null = default for every product; {@code employmentType}
+     * null = every applicant.
+     */
     public record Item(Long id, String productCode, String applicantRole, String docType, boolean mandatory, int sortOrder,
-            boolean active) {
+            boolean active, String employmentType) {
     }
 
     private static final String SELECT = """
-            select id, product_code, applicant_role, doc_type, mandatory, sort_order, active from cfg_document_checklist""";
+            select id, product_code, applicant_role, doc_type, mandatory, sort_order, active, employment_type
+            from cfg_document_checklist""";
 
     private static final RowMapper<Item> MAPPER = (rs, i) -> new Item(rs.getLong(1), rs.getString(2), rs.getString(3),
-            rs.getString(4), rs.getBoolean(5), rs.getInt(6), rs.getBoolean(7));
+            rs.getString(4), rs.getBoolean(5), rs.getInt(6), rs.getBoolean(7), rs.getString(8));
 
     private final JdbcTemplate jdbc;
 
@@ -33,15 +37,19 @@ public class ChecklistAdminJdbcRepository {
         return jdbc.query(SELECT + " where product_code is null order by applicant_role, sort_order, doc_type", MAPPER);
     }
 
-    public Optional<Item> find(String productCode, String applicantRole, String docType) {
-        return jdbc.query(SELECT + " where product_code = ? and applicant_role = ? and doc_type = ?", MAPPER, productCode,
-                applicantRole, docType).stream().findFirst();
+    public Optional<Item> find(String productCode, String applicantRole, String docType, String employmentType) {
+        return jdbc.query(SELECT + " where product_code = ? and applicant_role = ? and doc_type = ?"
+                + " and employment_type is not distinct from ?", MAPPER, productCode, applicantRole, docType, employmentType)
+                .stream().findFirst();
     }
 
-    public Long insert(String productCode, String applicantRole, String docType, boolean mandatory, int sortOrder) {
+    public Long insert(String productCode, String applicantRole, String docType, boolean mandatory, int sortOrder,
+            String employmentType) {
         return jdbc.queryForObject("""
-                insert into cfg_document_checklist (product_code, applicant_role, doc_type, mandatory, sort_order, active)
-                values (?, ?, ?, ?, ?, true) returning id""", Long.class, productCode, applicantRole, docType, mandatory, sortOrder);
+                insert into cfg_document_checklist (product_code, applicant_role, doc_type, mandatory, sort_order, active,
+                                                    employment_type)
+                values (?, ?, ?, ?, ?, true, ?) returning id""", Long.class, productCode, applicantRole, docType, mandatory,
+                sortOrder, employmentType);
     }
 
     /** Updates and re-activates the row. */

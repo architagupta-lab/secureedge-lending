@@ -62,26 +62,26 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 4.1.2a | Aadhaar OTP / offline XML eKYC | Partial (task 39) | OTP flow + reference token on a mock adapter (`AadhaarPort`); real KUA/ASA adapter pending the licence; offline XML not built |
 | 4.1.2b | CKYC search/download | Partial (task 40) | port + mock, search and OTP download; real CERSAI adapter pending |
 | 4.1.2c | Penny-less / hybrid account verification | Partial | port method covers both; mock only |
-| 4.1.2d | Cheque OCR | Partial (task 41) | `/kyc/cheque-ocr` + CHEQUE_OCR check on the mock; Verify Edge OCR contract unconfirmed |
+| 4.1.2d | Cheque OCR | Done | `/kyc/cheque-ocr` + CHEQUE_OCR check; Verify Edge `POST /execute/document-ocr/cheque` (multipart, JPEG/PNG/WEBP ≤ 5 MB, PDF refused before the call); live use needs the Verify Edge IP whitelist |
 | 4.1.2e | Every result in los_kyc_verification with link to raw response | Done | `int_log_id` → `int_api_log` |
-| 4.1.3 | Documents per cfg_document_checklist; upload → virus scan → storage → verify/reject | Done | `los/documents`, `platform/document` |
-| 4.1.3a | DMS storage | Partial | encrypted filesystem behind `DocumentStoragePort`; S3/MinIO/DMS adapter not built |
+| 4.1.3 | Documents per cfg_document_checklist; upload → virus scan → storage → verify/reject | Done | `los/documents`, `platform/document`; checklist rows per product, role and employment type (e.g. ITR only for SELF_EMPLOYED), maker-checker admin API |
+| 4.1.3a | DMS storage | Done | `DocumentStoragePort`: encrypted filesystem (default) or S3 / S3-compatible bucket (`DOCUMENT_STORAGE_MODE=s3`, docs/integrations/S3_STORAGE.md); bank DMS adapter only if the bank asks |
 | 4.1.4 | Bureau pull (CIBIL/Experian/Equifax/CRIF) + parsing (score, active loans, DPD, enquiries) | Partial (0.4) | port + mock + parser; real bureau adapter = decision |
-| 4.1.4a | Income & obligation calculation | Done (0.4) | `los/credit` eligibility |
+| 4.1.4a | Income & obligation calculation | Done (0.4) | `los/credit` eligibility; bureau EMIs plus customer-declared EMIs the bureau does not show (`POST /credit/obligations`, audited, kept on bureau re-pull) |
 | 4.1.4b | FOIR / LTV / eligible amount | Done (0.4) | `CreditCalculator` golden tests |
 | 4.1.4c | DSCR (business loans) | Not started | MSME product not configured |
 | 4.1.4d | Risk grade from configurable scorecard | Done (0.4) | `cfg_scorecard*`, `ScorecardEngine` |
 | 4.1.5 | Policy rules → deviations (L1/L2/L3), appraisal note | Done (0.5) | 11 seeded rules, safe expression engine, `los_deviation`, `los_appraisal_note` |
 | 4.1.6 | Sanction via delegation matrix; APPROVE/REJECT/SEND_BACK/RECOMMEND; terms locked | Done (0.5) | `los/sanction`; UnderwritingSanctionIntegrationTest |
-| 4.1.7 | Sanction letter, KFS (APR), agreement, DP note, schedule of charges; eSign; pre-disbursal checklist | Partial | sanction letter, KFS, agreement, OTP acceptance, eSign (mock ASP, HMAC callback), mandate, conditions done; DP note and schedule-of-charges documents not generated; agreement clauses are a placeholder for the bank's legal text |
-| 4.1.8 | ApplicationReadyForDisbursalEvent → LMS; DISBURSED | Partial | event + ops task done; LMS loan account / disbursal / DISBURSED in Phase 4 |
+| 4.1.7 | Sanction letter, KFS (APR), agreement, DP note, schedule of charges; eSign; pre-disbursal checklist | Done (bank inputs pending) | sanction letter, KFS (+ Hindi), agreement, DP note, schedule of charges, OTP acceptance, eSign pack, mandate, conditions; legal clauses maintained by admin API - the bank's approved legal text still to be loaded; eSign ASP and NACH sponsor bank on mocks until contracted |
+| 4.1.8 | ApplicationReadyForDisbursalEvent → LMS; DISBURSED | Done | event → LMS loan account → disbursal through CBS outbox → application DISBURSED |
 | 4.2 | ApplicationStatus enum (19 values) | Done | `ApplicationStatus` |
 | 4.3 | Allowed transitions table | Done | `ApplicationStateMachine` + 53 tests |
 | 4.4a | KFS shown before agreement; acceptance time, IP, device | Done (0.6) | shown_at required before OTP; eSign only after acceptance; ip/device stored (tested) |
 | 4.4b | Re-sanction creates new record | Done (0.5) | `/sanction/revise` → previous SUPERSEDED (tested) |
 | 4.4c | Bureau report reuse within validity | Done (0.4) | `BUREAU_VALIDITY_DAYS`, reuse test |
 | 4.4d | TAT per stage (entered/exited) | Done | `stage_entered_at`, `stage_duration_seconds` |
-| 4.4e | Rejection: reason code + communication to customer | Partial | reason code done + `ApplicationRejectedEvent`; SMS/letter needs notification module |
+| 4.4e | Rejection: reason code + communication to customer | Done | `CustomerDecisionNotifier`: rejection letter PDF (main reason from the reason master, grievance officer, RBI Ombudsman) stored on the application, SMS `APPLICATION_REJECTED`, e-mail with the letter; sanction SMS + e-mail with sanction letter and KFS |
 
 ## §5 LMS functional flow — all Not started (Phases 4–5)
 
@@ -191,15 +191,15 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 9.0 | REST/JSON /api/v1, JWT, X-Trace-Id, paging, OpenAPI | Partial | all done except committed OpenAPI export in docs/api |
 | 9.1a | /auth/login, refresh, logout | Done | |
 | 9.1b | /admin/users, /admin/roles | Done | API only (UI not built) |
-| 9.1c | /admin/products, /charges, /checklist | Partial | products done; charges, checklist admin APIs not built |
+| 9.1c | /admin/products, /charges, /checklist | Done | products, product charges, checklist (incl. `?employmentType=`) - maker-checker |
 | 9.1d | /admin/policy-rules, /scorecards, /delegation-matrix | Partial | policy-rules (list + new version) done; scorecards and delegation matrix maintained by migration |
 | 9.1e | /masters/{type} | Done | |
-| 9.1f | /tasks/my, /tasks/queue | Partial | /tasks/my done (role + level + data scope); /tasks/queue?role= not built |
+| 9.1f | /tasks/my, /tasks/queue | Done | /tasks/my (role + level + data scope) and /tasks/queue (task 32) |
 | 9.1g | /documents upload/download | Done | under /los/applications/{id}/documents |
 | 9.1h | /audit | Done | |
 | 9.1i | /customers/search, /customers/{id} | Done | |
 | 9.2a | applications CRUD, applicants, submit, list, 360 | Done | |
-| 9.2b | /kyc/{checkType}; /kyc/aadhaar-otp/verify | Partial | Aadhaar OTP not built |
+| 9.2b | /kyc/{checkType}; /kyc/aadhaar-otp/verify | Done (mock provider) | /kyc/aadhaar-otp/request + /verify (task 39), /kyc/cheque-ocr, /kyc/ckyc; Aadhaar on a mock until the KUA/ASA licence |
 | 9.2c | /documents/{docId}/verify | Done | |
 | 9.2d | /bureau-pull, /eligibility | Done (0.4) | |
 | 9.2e | /policy-check, /appraisal, /deviations/{id}/decision, /decision | Done (0.5) | + /deviations/{id}/justification, /underwriting/submit, /sanction/revise, /query/resolve |
@@ -230,8 +230,8 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 
 | ID | System | Status | Evidence / gap |
 |---|---|---|---|
-| 11.1 | Verify Edge (PAN, UPI, penny drop, IFSC) | Partial | adapter + mock + tests; real contract unconfirmed; cheque OCR on the mock (task 41); multiple-UPI not built |
-| 11.2 | Aadhaar eKYC/OTP | Not started | |
+| 11.1 | Verify Edge (PAN, UPI, penny drop, IFSC) | Done (live switch pending) | real contract (docs/integrations/VERIFY_EDGE.md): PAN Plus + UTI fallback, UPI directory + up to 3 VPAs, penny drop, IFSC, cheque OCR; `VERIFY_EDGE_MODE=http` after the server IP is whitelisted |
+| 11.2 | Aadhaar eKYC/OTP | Partial (task 39) | `AadhaarPort` + OTP flow on a mock; real KUA/ASA adapter after the licence; offline XML not built |
 | 11.3 | CKYC | Partial (task 40) | port + mock; real CERSAI adapter pending |
 | 11.4 | Credit bureau | Partial (0.4) | port + mock + reuse; real adapter + monthly submission file not built |
 | 11.5 | CBS | Partial | port + mock (idempotent on reference) via outbox; real adapter = decision 15.3b |
@@ -240,7 +240,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 11.8 | Payment gateway | Not started | |
 | 11.9 | eSign ASP | Partial | port + mock ASP, HMAC-verified idempotent callback, expiry; real ASP adapter pending |
 | 11.10 | SMS / Email / WhatsApp | Done (0.19) | SmsPort (DLT), EmailPort with attachments, WhatsAppPort (Meta templates + 24 h session text, signed webhook), PushPort, VoicePort, PaymentLinkPort - mock adapters in dev, `none` in prod until the bank's providers are wired (channel skipped / fallback used) |
-| 11.11 | DMS / object storage | Partial | encrypted FS adapter |
+| 11.11 | DMS / object storage | Done | encrypted filesystem or S3 / S3-compatible (`S3StorageAdapter`) |
 | 11.12 | FRMS screening | Partial (task 41) | `FrmsPort` + mock, FRMS check after submission, fail-open/closed by config; real FRMS API pending |
 | 11.13 | DPDP consent platform: block bureau pull without consent | Partial (0.4) | consent captured in `los_consent` and enforced; platform adapter pending |
 | 11.14 | Antivirus (ClamAV) | Done | real-engine tests |

@@ -2,6 +2,11 @@
 
 ## Unreleased
 ### Added
+- LOS completion: the customer is told of every credit decision - on rejection a letter PDF with the main reason (reason
+  master, never internal remarks), grievance officer and RBI Ombudsman route is stored on the application and e-mailed, with
+  SMS `APPLICATION_REJECTED` (English / Hindi); on (re-)sanction SMS `SANCTION_ISSUED` and an e-mail with the sanction letter
+  and KFS. Customer-declared obligations (`POST /credit/obligations`) counted in FOIR. Document checklist rows by employment
+  type (`?employmentType=` on the checklist admin API; most specific row wins). Migrations `V202612201100`, `V202612201200`.
 - Document storage on S3 (`DOCUMENT_STORAGE_MODE=s3`): `S3StorageAdapter` for AWS S3 or any S3-compatible store. Blobs are
   encrypted in the application before upload (same AES-256-GCM PII key and keys as the filesystem adapter), the bucket is
   checked at start-up, and `S3_FALLBACK_TO_DIRECTORY` reads documents not yet copied from the old directory. Default stays
