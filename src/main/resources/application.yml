@@ -189,6 +189,14 @@ secureedge:
   privacy:
     request-due-days: ${PRIVACY_REQUEST_DUE_DAYS:30}      # DPDP data requests: reply due within (confirm with compliance)
     require-notice-before-consent: true
+    log-retention-days: 365                                # at least one year (DPDP Rules); lower values stop the start
+    retention:
+      enabled: ${PRIVACY_RETENTION_ENABLED:true}
+      cron: "0 30 2 * * *"
+      # keep personal data this long after the end (confirm with compliance): rejected / cancelled / expired applications,
+      # and closed loans (from the closure date)
+      unsuccessful-application-days: ${RETENTION_UNSUCCESSFUL_DAYS:1825}
+      closed-loan-days: ${RETENTION_CLOSED_LOAN_DAYS:2920}
   bank:
     # Printed on KFS / letters. Set the bank's real values per environment.
     name: ${BANK_NAME:SecureEdge Demo Bank}

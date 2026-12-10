@@ -48,4 +48,12 @@ public interface CustomerApi {
 
     /** Where letters and notices go: the communication address (falls back to CURRENT). */
     Optional<AddressDto> communicationAddress(Long customerId);
+
+    /**
+     * DPDP erasure after retention (called by the privacy module only): name, DOB, PAN, mobile, e-mail, CKYC number and
+     * street address removed; the CIF row stays as the record key. @return false when the customer does not exist
+     */
+    boolean erase(Long customerId);
+
+    boolean isErased(Long customerId);
 }

@@ -336,4 +336,8 @@ to quote to support.
 | PRV-107 | 422 | Data request closed, not an access request, or data summary missing |
 | PRV-108 | 422 | Part of the data summary could not be prepared |
 | PRV-109 | 422 | The officer who logged the request cannot close it (maker-checker) |
-| PRV-404 | 404 | Notice, consent or request not found |
+| PRV-110 | 422 | Erasure refused: the data must still be kept (law / open business) - the message gives the date |
+| PRV-111 | 403 | Completing an erasure request needs `PRIVACY:ERASE` |
+| PRV-120 | 422 | Breach: unknown nature, or discovered in the future |
+| PRV-121 | 422 | Breach: closed, already intimated, impact / measures missing for the report, or not reported before closing |
+| PRV-404 | 404 | Notice, consent, request or breach not found |

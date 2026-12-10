@@ -41,7 +41,8 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
  *       filesystem adapter are already in this form, so existing documents move with a plain copy
  *       ({@code aws s3 sync ./data/documents s3://bucket/documents/}); with {@code fallback-to-directory} on, a document
  *       not yet in the bucket is read from the old directory meanwhile.</li>
- *   <li>Write-once: keys are random UUIDs and nothing here deletes. Turn on bucket versioning for backups.</li>
+ *   <li>Write-once: keys are random UUIDs; a blob is deleted only by DPDP erasure after retention. With bucket
+ *       versioning on (for backups), set a lifecycle rule that expires old versions after the backup period.</li>
  *   <li>The bucket is checked at start-up: a wrong name, endpoint or key stops the application with a clear message
  *       instead of failing on the first upload.</li>
  * </ul>
@@ -134,6 +135,21 @@ class S3StorageAdapter implements DocumentStoragePort {
                 return fromDirectory(storageKey);
             }
             throw new IllegalStateException("Could not read document " + storageKey + " from S3", e);
+        }
+    }
+
+    @Override
+    public void delete(String storageKey) {
+        checkKey(storageKey);
+        try {
+            s3.deleteObject(r -> r.bucket(bucket).key(prefix + storageKey));
+            if (fallbackRoot != null) {
+                Files.deleteIfExists(fallbackRoot.resolve(storageKey).normalize());
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not delete document " + storageKey, e);
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Could not delete document " + storageKey + " from S3", e);
         }
     }
 

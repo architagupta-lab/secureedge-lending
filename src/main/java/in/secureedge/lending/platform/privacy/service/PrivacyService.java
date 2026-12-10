@@ -75,12 +75,15 @@ public class PrivacyService implements PrivacyApi {
     private final org.springframework.beans.factory.ObjectProvider<PersonalDataContributor> contributors;
     private final int dueDays;
     private final boolean requireNotice;
+    private final RetentionService retention;
 
     PrivacyService(PrivacyJdbcRepository repo, CustomerApi customers, DocumentApi documents, NotificationApi notifications,
             AuditApi audit, ApplicationEventPublisher events, Clock clock,
             org.springframework.beans.factory.ObjectProvider<PersonalDataContributor> contributors,
             @Value("${secureedge.privacy.request-due-days:30}") int dueDays,
-            @Value("${secureedge.privacy.require-notice-before-consent:true}") boolean requireNotice) {
+            @Value("${secureedge.privacy.require-notice-before-consent:true}") boolean requireNotice,
+            RetentionService retention) {
+        this.retention = retention;
         this.repo = repo;
         this.customers = customers;
         this.documents = documents;
@@ -303,6 +306,13 @@ public class PrivacyService implements PrivacyApi {
         if (resolution == null || resolution.trim().length() < 10) {
             throw new BusinessException("PRV-106",
                     "Write what was done or why it was refused (min 10 characters) - it is the reply to the customer");
+        }
+        if ("ERASURE".equals(r.type()) && "COMPLETED".equals(decision)) {
+            if (!user.hasPermission("PRIVACY:ERASE")) {
+                throw new in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException("PRV-111",
+                        "Completing an erasure request needs the PRIVACY:ERASE permission");
+            }
+            retention.eraseForRequest(r.customerId(), requestId, user.userId());
         }
         repo.decide(requestId, decision, resolution.trim(), user.userId(), now());
         audit.record(AUDIT, requestId, "REQUEST_" + decision, Map.of("status", "OPEN"),

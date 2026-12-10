@@ -242,7 +242,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 11.10 | SMS / Email / WhatsApp | Done (0.19) | SmsPort (DLT), EmailPort with attachments, WhatsAppPort (Meta templates + 24 h session text, signed webhook), PushPort, VoicePort, PaymentLinkPort - mock adapters in dev, `none` in prod until the bank's providers are wired (channel skipped / fallback used) |
 | 11.11 | DMS / object storage | Done | encrypted filesystem or S3 / S3-compatible (`S3StorageAdapter`) |
 | 11.12 | FRMS screening | Partial (task 41) | `FrmsPort` + mock, FRMS check after submission, fail-open/closed by config; real FRMS API pending |
-| 11.13 | DPDP consent platform: block bureau pull without consent | Partial | consent register `platform/privacy` (notice, per-purpose consent, withdrawal blocks the bureau pull, data requests - docs/DPDP.md); retention job, breach register and Consent Manager integration pending |
+| 11.13 | DPDP consent platform: block bureau pull without consent | Done (Consent Manager pending) | `platform/privacy` (docs/DPDP.md): notice, per-purpose consent with withdrawal (blocks the bureau pull), data requests, retention and erasure, breach register, log retention; Consent Manager integration after the bank's choice |
 | 11.14 | Antivirus (ClamAV) | Done | real-engine tests |
 | 11.r1 | Port + adapter + mock per system | Done | for Verify Edge, bureau, ClamAV, storage |
 | 11.r2 | Vendor DTOs never leave adapter | Done | |

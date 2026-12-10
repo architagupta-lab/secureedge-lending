@@ -47,9 +47,49 @@ Effects (event `ConsentChangedEvent`):
 Correction and erasure are carried out in the owning screens (customer master, documents) and recorded here. Records
 the law requires to be kept (RBI KYC and loan records) are not erased while the retention period runs: the reply says so.
 
-## Not built yet (next)
+## 4. Retention and erasure
 
-* Retention / erasure job (rejected or withdrawn applications after the retention period).
-* Personal data breach register (72-hour report to the Board, notice to affected customers).
-* Log retention check (access and processing logs kept at least one year).
-* Consent Manager integration.
+Each module that keeps personal data says until when it must keep it (`PersonalDataHolder`). For lending
+(`LendingPersonalData`):
+
+| Data | Kept until | Setting (env) |
+|---|---|---|
+| Application in progress, loan not closed | always (business open) | - |
+| Rejected / cancelled / expired application | last status change + 5 years | `RETENTION_UNSUCCESSFUL_DAYS` (1825) |
+| Disbursed application and loan | loan closure date + 8 years | `RETENTION_CLOSED_LOAN_DAYS` (2920) |
+
+Both periods are defaults to be confirmed by compliance (RBI KYC / record-keeping).
+
+* `GET /api/v1/customers/{id}/privacy/retention` - each module's date, whether the customer can be erased now.
+* Daily job (`secureedge.privacy.retention.cron`, 02:30; `PRIVACY_RETENTION_ENABLED`) erases every customer whose
+  retention is over everywhere and who has no other open data request; ops get a summary. Manual run:
+  `POST /api/v1/admin/privacy/retention/run` (`PRIVACY:ERASE`).
+* An **ERASURE** request is completed (`PRIVACY:ERASE`) by erasing now, or refused with PRV-110 and the date the data
+  must be kept until - the officer then rejects it with that reply.
+* Erasure: applicant name, employer, names / account numbers returned by KYC checks, the raw bureau report and summary,
+  the application's files (blobs deleted, rows marked ERASED), then the customer master (name, DOB, PAN, mobile, e-mail,
+  CKYC no., street address). Kept: amounts, statuses, dates, the audit trail, notice / consent records and the record
+  of erasure (`prv_erasure`).
+
+## 5. Personal data breaches
+
+* `POST /api/v1/privacy/breaches` (`PRIVACY:BREACH`) - record a breach; ops are alerted at once; the detailed report to
+  the Data Protection Board is due 72 hours after discovery (`reportDueAt`). Hourly check: alert when due within
+  24 hours or overdue.
+* `.../{id}/affected` (customer ids), `.../{id}/update` (likely impact, measures, estimate),
+  `.../{id}/notify-customers` (e-mail; customers without e-mail counted for a letter / call),
+  `.../{id}/board-intimation` (first intimation reference), `.../{id}/board-report` (PDF: description, nature,
+  extent, timing, location, impact, measures, contact; `GET` downloads it), `.../{id}/close` (not by the recorder).
+
+## 6. Log retention
+
+* Audit trail and login log are append-only (no update / delete for the application's DB user).
+* Integration-log rows younger than 365 days cannot be deleted (DB trigger); consent, notice, erasure and breach records
+  cannot be deleted by the application's DB user.
+* `secureedge.privacy.log-retention-days` cannot be set below 365 (the application does not start).
+* `GET /api/v1/privacy/log-retention` - rows, oldest entry and rows older than a year per log table.
+
+## Not built (needs the bank)
+
+* Consent Manager integration (once the bank chooses a registered Consent Manager).
+* Online customer self-service for these requests (with the online channel).

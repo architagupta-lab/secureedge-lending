@@ -2,6 +2,12 @@
 
 ## Unreleased
 ### Added
+- DPDP part 2 (docs/DPDP.md): retention and erasure - every module states until when it must keep a customer's data
+  (lending: rejected applications + 5 years, closed loans + 8 years, configurable); a daily job and ERASURE requests erase
+  documents, KYC / bureau data and anonymise the customer master once retention is over (refused with the date otherwise).
+  Personal data breach register with 72-hour Board report deadline, hourly deadline alerts, customer e-mail notice and the
+  Board report PDF. Log retention: integration logs undeletable for a year (DB trigger), consent / breach records
+  undeletable, `log-retention-days` at least 365. Migration `V202612201400`.
 - DPDP (`platform/privacy`, docs/DPDP.md): versioned privacy notice (en / hi, draft v1 to be replaced by the bank's text) with
   acknowledgement; consent register per purpose (KYC, bureau, AI, WhatsApp, marketing) with withdrawal - the bureau consent
   from credit assessment is written to it, a withdrawn bureau consent blocks the pull (CRD-109), AI / WhatsApp / marketing

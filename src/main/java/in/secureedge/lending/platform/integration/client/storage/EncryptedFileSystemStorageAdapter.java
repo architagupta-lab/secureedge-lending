@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * Stores each document AES-256-GCM encrypted (PII key) under a random key: {dir}/ab/cd/<uuid>.bin.
- * Tampering is detected on read (GCM tag). Files are write-once; nothing here deletes.
+ * Tampering is detected on read (GCM tag). Files are write-once; they are deleted only by DPDP erasure after retention.
  * Back the directory up together with the database (deploy/scripts/backup-db.sh does both).
  * Active when {@code secureedge.integration.storage.mode=filesystem} (the default); see {@link S3StorageAdapter} for s3.
  */
@@ -59,6 +59,15 @@ class EncryptedFileSystemStorageAdapter implements DocumentStoragePort {
             return crypto.decryptBytes(Files.readAllBytes(resolve(storageKey)));
         } catch (IOException e) {
             throw new UncheckedIOException("Could not read document " + storageKey, e);
+        }
+    }
+
+    @Override
+    public void delete(String storageKey) {
+        try {
+            Files.deleteIfExists(resolve(storageKey));
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not delete document " + storageKey, e);
         }
     }
 

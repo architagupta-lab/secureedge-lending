@@ -83,6 +83,21 @@ public class Customer extends AuditableEntity {
         this.ckycNo = ckycNumber;
     }
 
+    /** Marker name of a customer whose personal data was erased (DPDP, after retention). */
+    public static final String ERASED = "ERASED";
+
+    /** DPDP erasure after retention: identifiers and contact removed; the CIF number stays as the record key. */
+    public void erase() {
+        this.name = ERASED;
+        this.dob = null;
+        this.pan = null;
+        this.panHash = null;
+        this.mobile = null;
+        this.mobileHash = null;
+        this.email = null;
+        this.ckycNo = null;
+    }
+
     public void fillMissingContact(String mobile, String mobileHash, String email) {
         if (this.mobile == null && mobile != null) {
             this.mobile = mobile;
