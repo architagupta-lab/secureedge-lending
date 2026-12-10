@@ -31,6 +31,7 @@ Texts and DLT template ids: `src/main/resources/templates/notifications/sms_en.p
 | `secureedge.integration.sms.api-key` | `SMS_API_KEY` | msg24x7 → Developer API → API Key |
 | `secureedge.integration.sms.sender-id` | `SMS_SENDER_ID` | `SECFTD` (DLT header) |
 | `secureedge.integration.sms.entity-id` | `SMS_ENTITY_ID` | DLT Principal Entity Id (msg24x7 → My Profile → Entity Id) |
+| `secureedge.integration.sms.low-balance-alert` | `SMS_LOW_BALANCE_ALERT` | `1000` credits |
 | `secureedge.alerts.sms-mobiles` | `OPS_ALERT_MOBILES` | empty = ops alerts by e-mail only |
 
 On a developer laptop put them in `config/application-local.yml` (git-ignored). Never commit the key.
@@ -55,8 +56,27 @@ Answer `{"errorCode": 0, "errorDescription": "Success", "data": …}`. `errorCod
 from `data` is stored as the notification's provider reference. Any other code, a per-number
 `messageErrorCode`, an HTTP error or a timeout throws.
 
-Other msg24x7 APIs (not used by the app yet): `GET /api/v2/MessageStatus?MessageId=` (delivery),
-`GET /api/v2/Balance` (credits), `GET /api/v2/Template` (templates with their DLT ids).
+## Delivery reports and credits (`SmsDeliveryTracker`)
+
+* **Delivery:** every 30 minutes (`delivery-cron`) SMS sent 2 minutes to 48 hours ago without a final state are
+  checked with `GET /api/v2/MessageStatus?MessageId=`. The gateway's word (DELIVRD, Delivered, UNDELIV, Failed,
+  Submitted, ...) becomes `DELIVERED`, `FAILED` or `PENDING` in `ntf_notification.delivery_status`
+  (`delivery_detail` keeps the gateway's own text, `delivered_at`, `delivery_checked_at`). Journey messages
+  (`com_message`) move SENT → DELIVERED / FAILED through the `SmsDeliveryUpdated` event. After 48 hours
+  without a final report the row is closed as `UNKNOWN`.
+* **Credits:** every hour (`balance-cron`) `GET /api/v2/Balance`; below `low-balance-alert` (env
+  `SMS_LOW_BALANCE_ALERT`, default 1000 credits) an ops alert e-mail goes to `OPS_ALERT_EMAILS`, once a day.
+* These two GET calls carry the key in the query string (the gateway offers nothing else); the URL is never logged.
+* In `mock` mode nothing is polled.
+* The exact status words of msg24x7 are confirmed on the first live test: check `int_api_log`
+  (`system = 'SMS'`, `endpoint = 'status'`) and `ntf_notification.delivery_detail`.
+
+```sql
+select template_code, delivery_status, count(*) from ntf_notification
+where channel = 'SMS' and sent_at > now() - interval '1 day' group by 1, 2 order by 1, 2;
+```
+
+Not used by the app: `GET /api/v2/Template` (templates with their DLT ids).
 
 ## Behaviour
 

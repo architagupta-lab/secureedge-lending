@@ -39,6 +39,8 @@ import org.springframework.web.client.RestClient;
  *   <li>One attempt per call, no automatic retry: an SMS (OTP) must not go out twice after a timeout. The
  *       callers already retry (communication dispatcher, SMS queue).</li>
  *   <li>{@code int_api_log} gets the masked mobile, template id and length, never the text (it can hold an OTP).</li>
+ *   <li>Delivery report: {@code GET /api/v2/MessageStatus?MessageId=}; credits: {@code GET /api/v2/Balance}. These
+ *       two take the key as a query parameter (the gateway offers no other way); the URL is never logged.</li>
  * </ul>
  */
 @Component
@@ -46,6 +48,8 @@ import org.springframework.web.client.RestClient;
 public class Msg24x7SmsAdapter implements SmsPort {
 
     static final String SEND_PATH = "/api/v2/SendSMS";
+    static final String STATUS_PATH = "/api/v2/MessageStatus";
+    static final String BALANCE_PATH = "/api/v2/Balance";
 
     private static final Logger log = LoggerFactory.getLogger(Msg24x7SmsAdapter.class);
     private static final String SYSTEM = "SMS";
@@ -125,6 +129,134 @@ public class Msg24x7SmsAdapter implements SmsPort {
         }
         callLog.log(SYSTEM, endpoint, referenceId, 1, masked, loggedResponse, 200, "SENT", null, elapsed(start));
         return o.messageId() == null || o.messageId().isBlank() ? referenceId : o.messageId();
+    }
+
+    // ------------------------------------------------------------------ delivery report and balance
+
+    @Override
+    public boolean tracksDelivery() {
+        return true;
+    }
+
+    @Override
+    public DeliveryReport deliveryStatus(String providerRef, String referenceId) {
+        long start = System.nanoTime();
+        String request = "{\"messageId\":\"" + safe(providerRef) + "\"}";
+        try {
+            String raw = get(STATUS_PATH, Map.of("MessageId", providerRef));
+            JsonNode root = json.readTree(raw == null || raw.isBlank() ? "{}" : raw);
+            JsonNode code = field(root, "errorCode");
+            if (code == null || code.asInt(-1) != 0) {
+                String d = text(field(root, "errorDescription"));
+                callLog.log(SYSTEM, "status", referenceId, 1, request, shorten(raw), 200, "ERROR", d, elapsed(start));
+                return new DeliveryReport(Delivery.UNKNOWN, d == null ? null : cut(d));
+            }
+            String detail = statusText(field(root, "data"));
+            Delivery status = delivery(detail);
+            callLog.log(SYSTEM, "status", referenceId, 1, request, "{\"status\":\"" + safe(detail) + "\"}", 200,
+                    status.name(), null, elapsed(start));
+            return new DeliveryReport(status, detail == null ? null : cut(detail));
+        } catch (Exception e) {
+            callLog.log(SYSTEM, "status", referenceId, 1, request, null, null, "ERROR",
+                    e.getClass().getSimpleName() + ": " + e.getMessage(), elapsed(start));
+            log.warn("SMS delivery status for {} not available: {}", referenceId, e.toString());
+            return new DeliveryReport(Delivery.UNKNOWN, null);
+        }
+    }
+
+    @Override
+    public Double balance() {
+        long start = System.nanoTime();
+        try {
+            String raw = get(BALANCE_PATH, Map.of());
+            JsonNode root = json.readTree(raw == null || raw.isBlank() ? "{}" : raw);
+            JsonNode code = field(root, "errorCode");
+            JsonNode data = field(root, "data");
+            if (code == null || code.asInt(-1) != 0 || data == null || !data.isArray() || data.isEmpty()) {
+                callLog.log(SYSTEM, "balance", null, 1, "{}", shorten(raw), 200, "ERROR",
+                        text(field(root, "errorDescription")), elapsed(start));
+                return null;
+            }
+            JsonNode pick = data.get(0);
+            for (JsonNode item : data) {
+                String product = text(field(item, "productTypeName"));
+                if (product != null && product.toLowerCase(java.util.Locale.ROOT).contains("sms")) {
+                    pick = item;
+                    break;
+                }
+            }
+            JsonNode credits = field(pick, "credits");
+            Double value = credits == null || !credits.isNumber() ? null : credits.asDouble();
+            callLog.log(SYSTEM, "balance", null, 1, "{}", "{\"credits\":" + value + "}", 200,
+                    value == null ? "ERROR" : "OK", null, elapsed(start));
+            return value;
+        } catch (Exception e) {
+            callLog.log(SYSTEM, "balance", null, 1, "{}", null, null, "ERROR",
+                    e.getClass().getSimpleName() + ": " + e.getMessage(), elapsed(start));
+            log.warn("SMS balance not available: {}", e.toString());
+            return null;
+        }
+    }
+
+    private String get(String path, Map<String, String> params) {
+        Map<String, Object> vars = new LinkedHashMap<>(params);
+        vars.put("apiKey", props.apiKey());
+        vars.put("clientId", props.clientId());
+        return client.get().uri(b -> {
+            b.path(path).queryParam("ApiKey", "{apiKey}").queryParam("ClientId", "{clientId}");
+            params.keySet().forEach(k -> b.queryParam(k, "{" + k + "}"));
+            return b.build(vars);
+        }).retrieve().body(String.class);
+    }
+
+    /** The status text inside data: a plain string, a JSON string, or an object / list with a status field. */
+    private String statusText(JsonNode data) {
+        if (data == null || data.isNull()) {
+            return null;
+        }
+        if (data.isTextual()) {
+            String t = data.asText().trim();
+            if (t.startsWith("{") || t.startsWith("[")) {
+                try {
+                    return statusText(json.readTree(t));
+                } catch (Exception ignored) {
+                    return t;
+                }
+            }
+            return t;
+        }
+        JsonNode item = data.isArray() && !data.isEmpty() ? data.get(0) : data;
+        for (String name : new String[] {"status", "deliveryStatus", "messageStatus", "dlrStatus", "statusText"}) {
+            String v = text(field(item, name));
+            if (v != null) {
+                return v;
+            }
+        }
+        return text(item);
+    }
+
+    /** Gateway status words (DELIVRD, Delivered, UNDELIV, Failed, Submitted, ...) to our states. */
+    static Delivery delivery(String detail) {
+        if (detail == null || detail.isBlank()) {
+            return Delivery.UNKNOWN;
+        }
+        String s = detail.toUpperCase(java.util.Locale.ROOT);
+        if (s.contains("UNDELIV") || s.contains("FAIL") || s.contains("REJECT") || s.contains("EXPIRE")
+                || s.contains("DND") || s.contains("BLOCK") || s.contains("INVALID") || s.contains("ERROR")) {
+            return Delivery.FAILED;
+        }
+        if (s.contains("DELIV")) {
+            return Delivery.DELIVERED;
+        }
+        if (s.contains("SUBMIT") || s.contains("PENDING") || s.contains("SENT") || s.contains("ROUTE")
+                || s.contains("ACCEPT") || s.contains("QUEUE") || s.contains("PROCESS") || s.contains("AWAIT")) {
+            return Delivery.PENDING;
+        }
+        return Delivery.UNKNOWN;
+    }
+
+    private static String cut(String s) {
+        return s.length() <= 60 ? s : s.substring(0, 60);
     }
 
     // ------------------------------------------------------------------ response

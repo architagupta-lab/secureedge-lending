@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import in.secureedge.lending.platform.integration.api.SmsPort.Delivery;
 import in.secureedge.lending.platform.integration.config.SmsProperties;
 import in.secureedge.lending.platform.integration.service.ApiCallLogger;
 import java.io.IOException;
@@ -44,7 +45,8 @@ class Msg24x7SmsAdapterTest {
     void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", ex -> {
-            requests.add(ex.getRequestMethod() + " " + ex.getRequestURI().getPath() + " "
+            requests.add(ex.getRequestMethod() + " " + ex.getRequestURI().getPath()
+                    + (ex.getRequestURI().getRawQuery() == null ? "" : "?" + ex.getRequestURI().getRawQuery()) + " "
                     + new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             byte[] out = answer.getBytes(StandardCharsets.UTF_8);
             ex.getResponseHeaders().add("Content-Type", "application/json");
@@ -167,5 +169,72 @@ class Msg24x7SmsAdapterTest {
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("client-id");
         assertThatThrownBy(() -> new Msg24x7SmsAdapter(props("client", null), callLog, json))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("api-key");
+    }
+
+    // ------------------------------------------------------------------ delivery report and balance
+
+    @Test
+    void deliveryStatusSendsKeyAsQueryAndMapsStatus() {
+        adapter = new Msg24x7SmsAdapter(props("client_test", "k/y+1="), callLog, json);
+        answer = "{\"errorCode\":0,\"errorDescription\":\"Success\",\"data\":\"DELIVRD\"}";
+
+        var r = adapter.deliveryStatus("MSG-123", "R1");
+
+        assertThat(r.status()).isEqualTo(Delivery.DELIVERED);
+        assertThat(r.detail()).isEqualTo("DELIVRD");
+        assertThat(requests.get(0)).startsWith("GET /api/v2/MessageStatus?")
+                .contains("ApiKey=k%2Fy%2B1%3D").contains("ClientId=client_test").contains("MessageId=MSG-123");
+        ArgumentCaptor<String> req = ArgumentCaptor.forClass(String.class);
+        verify(callLog).log(eq("SMS"), eq("status"), eq("R1"), eq(1), req.capture(), any(), eq(200), eq("DELIVERED"),
+                any(), anyLong());
+        assertThat(req.getValue()).doesNotContain("k/y+1=");
+    }
+
+    @Test
+    void deliveryStatusReadsObjectAndJsonStringData() {
+        answer = "{\"errorCode\":0,\"data\":[{\"MessageId\":\"M1\",\"Status\":\"UNDELIV\"}]}";
+        assertThat(adapter.deliveryStatus("M1", "R1").status()).isEqualTo(Delivery.FAILED);
+
+        answer = "{\"errorCode\":0,\"data\":\"{\\\"status\\\":\\\"Submitted\\\"}\"}";
+        assertThat(adapter.deliveryStatus("M1", "R1").status()).isEqualTo(Delivery.PENDING);
+    }
+
+    @Test
+    void deliveryStatusErrorIsUnknown() {
+        answer = "{\"errorCode\":5,\"errorDescription\":\"Message not found\",\"data\":null}";
+        assertThat(adapter.deliveryStatus("M1", "R1").status()).isEqualTo(Delivery.UNKNOWN);
+
+        status = 500;
+        assertThat(adapter.deliveryStatus("M1", "R1").status()).isEqualTo(Delivery.UNKNOWN);
+    }
+
+    @Test
+    void gatewayWordsMapToStates() {
+        assertThat(Msg24x7SmsAdapter.delivery("Delivered")).isEqualTo(Delivery.DELIVERED);
+        assertThat(Msg24x7SmsAdapter.delivery("DELIVRD")).isEqualTo(Delivery.DELIVERED);
+        assertThat(Msg24x7SmsAdapter.delivery("UNDELIVERED")).isEqualTo(Delivery.FAILED);
+        assertThat(Msg24x7SmsAdapter.delivery("REJECTD")).isEqualTo(Delivery.FAILED);
+        assertThat(Msg24x7SmsAdapter.delivery("DND Number")).isEqualTo(Delivery.FAILED);
+        assertThat(Msg24x7SmsAdapter.delivery("Submitted")).isEqualTo(Delivery.PENDING);
+        assertThat(Msg24x7SmsAdapter.delivery("Sent")).isEqualTo(Delivery.PENDING);
+        assertThat(Msg24x7SmsAdapter.delivery("?")).isEqualTo(Delivery.UNKNOWN);
+        assertThat(Msg24x7SmsAdapter.delivery(null)).isEqualTo(Delivery.UNKNOWN);
+    }
+
+    @Test
+    void balancePicksSmsCredits() {
+        answer = "{\"errorCode\":0,\"data\":[{\"productTypeName\":\"WhatsApp\",\"credits\":10},"
+                + "{\"productTypeName\":\"SMS\",\"credits\":4523.5}]}";
+
+        assertThat(adapter.balance()).isEqualTo(4523.5);
+        assertThat(requests.get(0)).startsWith("GET /api/v2/Balance?");
+    }
+
+    @Test
+    void balanceUnavailableIsNull() {
+        answer = "{\"errorCode\":401,\"errorDescription\":\"Invalid key\"}";
+        assertThat(adapter.balance()).isNull();
+        status = 500;
+        assertThat(adapter.balance()).isNull();
     }
 }
