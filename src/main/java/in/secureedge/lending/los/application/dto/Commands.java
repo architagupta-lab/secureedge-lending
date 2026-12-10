@@ -11,7 +11,8 @@ public final class Commands {
 
     /** Person details; contains raw PII - never log or audit. */
     public record PersonData(String name, LocalDate dob, String pan, String mobile, String email,
-            String employmentType, String employer, BigDecimal monthlyIncome) {
+            String employmentType, String employer, BigDecimal monthlyIncome,
+            in.secureedge.lending.platform.customer.api.AddressData address) {
         @Override
         public String toString() {
             return "PersonData[masked]";

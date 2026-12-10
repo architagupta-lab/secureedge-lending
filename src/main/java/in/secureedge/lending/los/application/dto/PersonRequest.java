@@ -22,10 +22,12 @@ public record PersonRequest(
         @Email @Size(max = 150) String email,
         @Pattern(regexp = "SALARIED|SELF_EMPLOYED|AGRI") String employmentType,
         @Size(max = 150) String employer,
-        @DecimalMin("0.00") @Digits(integer = 16, fraction = 2) BigDecimal monthlyIncome) {
+        @DecimalMin("0.00") @Digits(integer = 16, fraction = 2) BigDecimal monthlyIncome,
+        @jakarta.validation.Valid AddressRequest address) {
 
     public PersonData toData() {
-        return new PersonData(name, dob, pan, mobile, email, employmentType, employer, monthlyIncome);
+        return new PersonData(name, dob, pan, mobile, email, employmentType, employer, monthlyIncome,
+                address == null ? null : address.toData());
     }
 
     @Override

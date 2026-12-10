@@ -53,7 +53,8 @@ public class LosJourney {
         String body = """
                 {"channel":"BRANCH","productCode":"%s","branchCode":"PAT001","requestedAmount":%s,"tenureMonths":%d,
                  "purpose":"PERSONAL_OTHER","primaryApplicant":{"name":"Test Borrower","dob":"%s","pan":"%s",
-                 "mobile":"9812340000","employmentType":"SALARIED","monthlyIncome":%s}}"""
+                 "mobile":"9812340000","employmentType":"SALARIED","monthlyIncome":%s,
+                 "address":{"line1":"12 Gandhi Maidan Road","pincode":"800001"}}}"""
                 .formatted(a.product(), a.amount(), a.tenure(), a.dob(), pan, a.income());
         return body(mvc.perform(post("/api/v1/los/applications").header("Authorization", maker)
                 .contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated()))

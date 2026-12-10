@@ -63,6 +63,18 @@ to quote to support.
 | KYC-103 | 422 | Result cannot be overridden (e.g. NOT_FOUND / INVALID) — re-run the check |
 | KYC-104 | 403 | Maker-checker: the application's creator cannot override its KYC results |
 | KYC-105 | 422 | Required checks not passed (message lists which) |
+| KYC-107 | 422 | AADHAAR_OTP is two steps: use /kyc/aadhaar-otp/request and /verify |
+| KYC-108 | 422 | Not a valid Aadhaar number (12 digits, Verhoeff) |
+| KYC-109 | 429 | Too many Aadhaar OTP requests for this applicant today |
+| KYC-110 | 422 | Customer consent for Aadhaar authentication is required |
+| KYC-111 | 422 | Aadhaar OTP request is already used, locked or expired: request a new OTP |
+| KYC-112 | 422 | No CKYC hit to download for this applicant - run the CKYC search first |
+| KYC-113 | 422 | Customer consent required to download the CKYC record |
+| KYC-114 | 422 | No CKYC download OTP pending (not requested, used, locked or superseded) |
+| KYC-115 | 422 | CKYC record not downloaded yet |
+| KYC-116 | 422 | Customer has no PAN - CKYC cannot be searched |
+| KYC-117 | 422 | CHEQUE_OCR needs the cheque image: use /kyc/cheque-ocr |
+| KYC-118 | 422 | Cheque file missing, empty, over 5 MB, or not a JPEG / PNG / PDF |
 | KYC-106 | 422 | Account number / IFSC missing for PENNY_DROP / IFSC |
 | KYC-404 | 404 | Verification not found |
 | DOC-101 | 422 | Only PDF, JPG, PNG accepted (checked from file content, not the name) |
@@ -168,6 +180,77 @@ to quote to support.
 | SRV-108 | 422 | Loan cannot be restructured in its current status |
 | SRV-109 | 422 | Interest-only months 0-6 and at least one amortising instalment |
 | SRV-110 | 403 | Maker-checker: requester cannot approve the restructure |
+| SRV-111 | 422 | Due date can change only on a regular loan with no dues |
+| SRV-112 | 422 | The EMI day is already the requested day |
+| SRV-113 | 422 | A due-date change is already pending for this loan |
+| SRV-114 | 403 | Maker-checker: requester cannot decide the due-date change |
+| SRV-115 | 422 | No future instalment left to move / reschedule |
+| ROI-101 | 422 | Loan is not a floating-rate loan |
+| ROI-102 | 422 | No approved benchmark rate in force on the business date |
+| ROI-103 | 422 | No approved benchmark rate on the disbursal date - spread cannot be fixed |
+| ROI-104 | 422 | EMI no longer covers the monthly interest - use CHANGE_EMI |
+| ROI-105 | 422 | Tenure would pass the product maximum - use CHANGE_EMI |
+| ROI-106 | 422 | Reset ROI would not be positive |
+| BMR-101 | 422 | Benchmark rate must be between 0 and 30 percent |
+| BMR-102 | 422 | The benchmark already has a rate from that date |
+| BMR-103 | 403 | Maker-checker: maker cannot approve the rate |
+| BMR-404 | 404 | No pending benchmark rate |
+| CHT-101 | 422 | Charge type code must be 3-30 capital letters, digits, underscore |
+| CHT-102 | 422 | Charge type name is required |
+| CHT-103 | 422 | levyPoint must be DISBURSAL, DUE_DATE_CHANGE, DOCUMENT_ISSUE or MANUAL |
+| CHT-104 | 422 | documentType / freePerYear only (and always) for DOCUMENT_ISSUE |
+| CHT-105 | 422 | System charge: only name, description and GST default can change; cannot deactivate |
+| CHT-106 | 422 | No active charge type to deactivate |
+| CHT-107 | 422 | Charge type added / removed since the change was requested |
+| CHT-108 | 422 | Another active charge type already covers this document |
+| CHT-404 | 404 | Charge type not found |
+| LANG-101 | 422 | language must be en (English) or hi (Hindi) |
+| LANG-102 | 422 | Customer has accepted the KFS - language can no longer change |
+| LGL-101 | 422 | Legal clause documentType must be LOAN_AGREEMENT or DP_NOTE |
+| LGL-102 | 422 | Agreement and DP note clauses are English only (legal master) |
+| LGL-103 | 422 | clauseNo out of range (agreement 7-99; 1-6 are printed from the sanction; DP note 1-99) |
+| LGL-104 | 422 | Clause title (3-150) / body (20-4000) required |
+| LGL-105 | 422 | legalRef (legal team approval reference) required; PLACEHOLDER is reserved |
+| LGL-106 | 422 | Clause added / missing / already withdrawn since the change was requested |
+| LGL-107 | 422 | The DP note must keep at least one clause |
+| LGL-404 | 404 | Legal clause not found |
+| PIN-101 | 422 | Pincode must be 6 digits and cannot start with 0 |
+| PIN-102 | 422 | stateCode must be the 2-letter state code |
+| PIN-103 | 422 | A negative-area change for this pincode is already pending |
+| PIN-104 | 403 | Maker-checker: the requester cannot approve / reject the negative-area change |
+| PIN-105 | 422 | Pincode is already (not) a negative area |
+| PIN-106 | 422 | Negative-area change already decided |
+| PIN-404 | 404 | Pincode / pincode change not found |
+| IFSC-101 | 422 | Invalid IFSC format |
+| IFSC-103 | 422 | IFSC not in the IFSC master or inactive (penny drop, branch setup) |
+| IFSC-104 | 422 | IFSC search needs a bank and/or a city / branch |
+| IFSC-404 | 404 | IFSC not found |
+| ADDR-101 | 422 | Address type must be CURRENT, PERMANENT or OFFICE |
+| ADDR-102 | 422 | Pincode not in the pincode master or inactive |
+| ADDR-103 | 422 | Address line 1 required (3-200); line 2 max 200, landmark max 100 |
+| ADDR-104 | 422 | Address locked: an application of the customer is between sanction and disbursal |
+| ADDR-106 | 422 | Reason required when replacing an existing address |
+| ADDR-404 | 404 | Customer has no address of that type |
+| LOS-114 | 422 | Primary applicant's current address required before submission |
+| LOS-115 | 422 | Negative-area pincode - new applications not accepted |
+| LOS-116 | 422 | Pincode outside the bank's service area |
+| PCH-107 | 422 | Product charge code is not an active charge in the charge master |
+| CHG-101 | 422 | Charge cannot be raised by hand (not manual-allowed) |
+| CHG-102 | 422 | Charge not configured for the loan's product |
+| CHG-103 | 422 | Percentage charge needs baseAmount |
+| CHG-104 | 422 | A request for this charge is already pending on the loan |
+| CHG-105 | 403 | Maker-checker: requester cannot decide the charge |
+| CHG-106 | 422 | Charges can be raised only on a serviced loan |
+| CHG-404 | 404 | No pending charge request |
+| DOC-101 | 422 | Documents cannot be issued for the loan's status |
+| DOC-102 | 422 | NOC is issued only for a closed loan |
+| WVR-101 | 422 | Charges can be waived only on a serviced loan |
+| WVR-102 | 422 | Charge has nothing outstanding |
+| WVR-103 | 422 | Waiver must be more than 0 and at most the outstanding |
+| WVR-104 | 422 | A waiver request is already pending for this charge |
+| WVR-105 | 403 | Maker-checker: requester cannot decide the waiver |
+| WVR-106 | 422 | Charge outstanding fell after the request - reject and raise a new one |
+| WVR-404 | 404 | Charge or pending waiver not found on this loan |
 | NPA-101 | 422 | Only an NPA loan can be marked loss / written off |
 | NPA-102 | 422 | Already classified as loss |
 | NPA-103 | 403 | Maker-checker: requester cannot approve |
@@ -204,3 +287,35 @@ to quote to support.
 | COM-404 | 404 | Journey step / script / pause / call / payment link not found |
 | AI-404 | 404 | No pending change / unknown inference |
 | DOCN-113 | 422 | Documents do not match the sanction (AI sanction consistency check in AUTO) - regenerate before eSign |
+| CFG-101 | 422 | Unknown config change type |
+| CFG-102 | 409 | A change for this item is already pending |
+| TSK-100 | 422 | Task queue: role missing, or assigned filter not ALL / UNASSIGNED / MINE |
+| TSK-101 | 403 | You do not hold that role and have no TASK:VIEW_ALL |
+| TSK-102 | 422 | Task is already closed |
+| TSK-103 | 409 | Task was just claimed by someone else |
+| TSK-104 | 409 | Task changed or closed while releasing / reassigning |
+| TSK-105 | 403 | Only the assignee or a supervisor can release the task |
+| TSK-106 | 422 | Reassign target unknown, inactive, without the role, level or branch of the task |
+| TSK-404 | 404 | Task not found, or not in your queue |
+| CFG-103 | 403 | Maker-checker: the requester cannot approve their own change |
+| CFG-104 | 409 | Change request is not pending |
+| CFG-105 | 422 | Reason must be 5 to 300 characters |
+| CFG-106 | 422 | Rejection needs remarks |
+| CFG-107 | 422 | Unknown status filter |
+| CFG-404 | 404 | Config change request not found |
+| PCH-101..106 | 422 | Product charge admin: code, calcType, value, amount limits, changed since request, deactivate non-active |
+| CHK-101..105 | 422 | Document checklist admin: applicant role, document type, mandatory / sort order, changed since request, deactivate non-active |
+| SCD-101..106 | 422 | Scorecard definition: code, parameters, weights (sum 100), bands, band coverage, grades |
+| SCD-107 | 422 | Cannot deactivate the only active default scorecard |
+| SCD-108 | 422 | New version must start today or later and after the latest version |
+| SCD-109 | 422 | Unknown product |
+| SCD-110 | 422 | Scorecard version already inactive |
+| SCD-111 | 422 | Scorecard versions are immutable: request a new version |
+| SCD-404 | 404 | Scorecard not found |
+| DLG-101..111 | 422 | Delegation matrix admin: role, branch type, amount, level, rank, product, duplicate, ladder, last default rule, product change |
+| DLG-404 | 404 | Delegation rule not found |
+| RGR-101 | 422 | Regulatory return: asOf cannot be after the business date |
+| RGR-102 | 422 | Regulatory return: no end-of-day portfolio snapshot on or before that date |
+| RGR-103 | 422 | Regulatory return is switched off |
+| RGR-404 | 404 | Unknown regulatory return |
+| RCM-101 | 422 | Backdated recompute: fromDate must be before the business date |

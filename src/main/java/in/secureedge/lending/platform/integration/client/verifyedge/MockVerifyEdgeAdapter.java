@@ -76,6 +76,50 @@ class MockVerifyEdgeAdapter implements IdentityVerificationPort {
                 null);
     }
 
+    /**
+     * Cheque OCR stand-in. It reads markers from the image bytes if present ({@code ACCT=<digits>}, {@code IFSC=<code>},
+     * {@code NAME=<name>;}), otherwise it returns account 50100012345678, IFSC HDFC0001234 and the hinted name. The LAST 4
+     * DIGITS of the account pick the outcome like the other checks: 0000 cheque not readable, 9999 outage, 1111 initial +
+     * surname, 2222 a different person.
+     */
+    @Override
+    public ChequeOcrResult ocrCheque(byte[] image, String contentType, String nameHint, String ref) {
+        String text = new String(image, java.nio.charset.StandardCharsets.ISO_8859_1);
+        String account = marker(text, "ACCT=([0-9]+)", "50100012345678");
+        String ifsc = marker(text, "IFSC=([A-Za-z0-9]+)", "HDFC0001234").toUpperCase(Locale.ROOT);
+        String name = nameHint == null ? "UNKNOWN" : nameHint.trim().toUpperCase(Locale.ROOT);
+        name = marker(text, "NAME=([A-Za-z ]+)", name).trim().toUpperCase(Locale.ROOT);
+        String request = "{\"image\":\"<" + image.length + " bytes>\",\"contentType\":\"" + contentType + "\"}";
+        String endpoint = "cheque/ocr";
+        switch (last4(account)) {
+            case "0000" -> {
+                Long id = log.log(SYSTEM, endpoint, ref, 1, request, "{\"status\":\"NOT_FOUND\"}", 200, "NOT_FOUND",
+                        "Cheque not readable", 25);
+                return new ChequeOcrResult(VerificationStatus.NOT_FOUND, null, null, null, null, null, id,
+                        "The cheque could not be read: upload a clearer image");
+            }
+            case "9999" -> {
+                Long id = log.log(SYSTEM, endpoint, ref, 1, request, null, 503, "ERROR", "Simulated vendor outage", 30);
+                return new ChequeOcrResult(VerificationStatus.ERROR, null, null, null, null, null, id,
+                        "Verification service unavailable");
+            }
+            case "1111" -> name = initialPlusSurname(name);
+            case "2222" -> name = "SURESH PRASAD SINGH";
+            default -> {
+            }
+        }
+        String vendorRef = "MOCK-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+        String response = "{\"status\":\"VERIFIED\",\"accountNumber\":\"" + account + "\",\"ifsc\":\"" + ifsc
+                + "\",\"accountHolderName\":\"" + name + "\",\"txnId\":\"" + vendorRef + "\"}";
+        Long id = log.log(SYSTEM, endpoint, ref, 1, request, PayloadMasker.mask(response), 200, "VERIFIED", null, 25);
+        return new ChequeOcrResult(VerificationStatus.VERIFIED, account, ifsc, name, "000123", vendorRef, id, null);
+    }
+
+    private static String marker(String text, String regex, String fallback) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(regex).matcher(text);
+        return m.find() ? m.group(1) : fallback;
+    }
+
     private CheckResult respond(String endpoint, String ref, String request, String key, String nameHint,
             String notFoundMessage) {
         String name = nameHint == null ? "UNKNOWN" : nameHint.trim().toUpperCase(Locale.ROOT);

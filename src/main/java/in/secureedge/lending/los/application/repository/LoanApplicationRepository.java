@@ -29,4 +29,10 @@ public interface LoanApplicationRepository
               and a.status not in :finalStatuses and (:excludeId is null or a.id <> :excludeId)""")
     Optional<String> findOpenDuplicate(Long customerId, String productCode,
             Collection<ApplicationStatus> finalStatuses, Long excludeId);
+
+    /** Applications in these statuses where the customer is an applicant of any role (task 38 address lock). */
+    @Query("""
+            select a.applicationNo from LoanApplication a join a.applicants ap
+            where ap.customerId = :customerId and a.status in :statuses order by a.id""")
+    java.util.List<String> findApplicationNosOfApplicant(Long customerId, Collection<ApplicationStatus> statuses);
 }

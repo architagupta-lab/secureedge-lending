@@ -22,6 +22,8 @@ public class CustomerService implements CustomerApi {
 
     private final CustomerRepository customers;
     private final PiiCrypto crypto;
+    private final CustomerAddressService addressService;
+    private final in.secureedge.lending.platform.audit.api.AuditApi audit;
 
     @Override
     @Transactional
@@ -69,6 +71,44 @@ public class CustomerService implements CustomerApi {
     public List<Long> idsByMobile(String mobile) {
         return mobile == null || mobile.isBlank() ? List.of()
                 : customers.findTop20ByMobileHash(crypto.hash(mobile)).stream().map(Customer::getId).toList();
+    }
+
+    @Override
+    public in.secureedge.lending.platform.customer.api.AddressDto saveAddress(Long customerId,
+            in.secureedge.lending.platform.customer.api.AddressData data, String reason) {
+        return addressService.save(customerId, data, reason);
+    }
+
+    @Override
+    @Transactional
+    public Optional<String> linkCkyc(Long customerId, String ckycNumber) {
+        Optional<Customer> holder = customers.findByCkycNo(ckycNumber).filter(c -> !c.getId().equals(customerId));
+        if (holder.isPresent()) {
+            return Optional.of(holder.get().getCifNo());
+        }
+        Customer c = customers.findById(customerId)
+                .orElseThrow(() -> new in.secureedge.lending.platform.common.exception.NotFoundException("CUS-404",
+                        "Customer not found"));
+        if (!ckycNumber.equals(c.getCkycNo())) {
+            String before = c.getCkycNo();
+            c.linkCkyc(ckycNumber);
+            customers.saveAndFlush(c);
+            java.util.Map<String, Object> after = new java.util.HashMap<>();
+            after.put("ckycNo", Masking.last4(ckycNumber));
+            audit.record("CUS_CUSTOMER", customerId, "CKYC_LINKED",
+                    before == null ? null : java.util.Map.of("ckycNo", Masking.last4(before)), after);
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public List<in.secureedge.lending.platform.customer.api.AddressDto> addresses(Long customerId) {
+        return addressService.list(customerId);
+    }
+
+    @Override
+    public Optional<in.secureedge.lending.platform.customer.api.AddressDto> communicationAddress(Long customerId) {
+        return addressService.communication(customerId);
     }
 
     /** Dedupe search by exact PAN or mobile (Blueprint 9.1 POST /customers/search). */

@@ -20,11 +20,12 @@
 <body>
 <p class="brand" th:text="${bank.name()}">Bank</p>
 <h1>Loan agreement</h1>
-<p class="muted">Template v1 - the bank's legal team must replace these clauses with its approved agreement text
-(file: templates/documents/loan_agreement.html). Figures below are filled from the sanction.</p>
+<p class="muted" th:if="${agreementDraft}">DRAFT - one or more clauses below are sample text (legal reference PLACEHOLDER).
+The bank's legal team must approve its wording through Admin - Legal clauses before this agreement is used.</p>
+<p class="muted">Clauses 1-6 are filled from the sanction; clauses from 7 are the bank's approved legal text.</p>
 <p>This agreement is made on <span th:text="${date}">date</span> at <span th:text="${branch.name()}">branch</span> between
 <b th:text="${bank.name()}">Bank</b> ("the Lender") and <b th:text="${customer.name()}">Name</b>, CIF
-<span th:text="${customer.cifNo()}">CIF</span> ("the Borrower").</p>
+<span th:text="${customer.cifNo()}">CIF</span><span th:if="${address != null}" th:text="${', residing at ' + address}"></span> ("the Borrower").</p>
 <h2>1. Loan</h2>
 <p>The Lender agrees to lend <b th:text="${fmt.inr(terms.amount())}">0</b> under sanction
 <span th:text="${terms.sanctionNo()}">SAN</span> for <span th:text="${terms.tenureMonths()}">0</span> months at
@@ -45,6 +46,14 @@ principal and the proportionate APR without penalty.</p>
 <h2>6. Grievances</h2>
 <p><span th:text="${bank.grievanceOfficer()}">GRO</span> · <span th:text="${bank.grievancePhone()}">phone</span> ·
 <span th:text="${bank.grievanceEmail()}">email</span></p>
+<th:block th:each="c : ${agreementClauses}">
+<h2 th:text="${c.clauseNo + '. ' + c.title}">7. Clause</h2>
+<p th:text="${c.body}">Clause text</p>
+<p class="muted" th:text="${'Legal ref: ' + c.legalRef}">Legal ref</p>
+</th:block>
+<h2>Documents forming part of this agreement</h2>
+<p>The Key Fact Statement, the demand promissory note and the schedule of charges of the product, signed together with
+this agreement in one eSign.</p>
 <p><br/>Signed electronically by the Borrower using Aadhaar eSign.</p>
 </body>
 </html>

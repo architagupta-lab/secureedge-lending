@@ -75,8 +75,12 @@ public class ApplicationService {
         PersonData p = cmd.primaryApplicant();
         validateAge(p.dob(), today);
 
+        if (p.address() != null) {
+            assertLendableArea(p.address().pincode());
+        }
         Long customerId = customers.findOrCreateIndividual(toCustomer(p));
         assertNoOpenDuplicate(customerId, product.code(), null);
+        saveAddress(customerId, p);
 
         LoanApplication app = LoanApplication.draft(numbers.next(branch.code(), today), Channel.valueOf(cmd.channel()),
                 product.id(), product.code(), branch.id(), user.userId(), cmd.requestedAmount(), cmd.tenureMonths(),
@@ -108,6 +112,7 @@ public class ApplicationService {
         PersonData p = cmd.person();
         validateAge(p.dob(), businessDate.today());
         Long customerId = customers.findOrCreateIndividual(toCustomer(p));
+        saveAddress(customerId, p);
         Applicant applicant = app.addApplicant(customerId, ApplicantRole.valueOf(cmd.role()), cmd.relationship(),
                 p.name().trim(), cmd.incomeConsidered());
         applicant.setEmployment(employmentType(p.employmentType()), p.employer(), p.monthlyIncome());
@@ -142,6 +147,11 @@ public class ApplicationService {
                     "Primary applicant's employment type and monthly income are required");
         }
         assertNoOpenDuplicate(app.getPrimaryCustomerId(), app.getProductCode(), app.getId());
+        // task 38: letters, field visits and bureau reporting need the borrower's address; area rules apply
+        var address = customers.communicationAddress(app.getPrimaryCustomerId())
+                .orElseThrow(() -> new BusinessException(LosErrors.ADDRESS_REQUIRED,
+                        "Primary applicant's current address is required before submission"));
+        assertLendableArea(address.pincode());
 
         Instant now = Instant.now();
         move(app, ApplicationStatus.SUBMITTED, "SUBMIT", user.userId(), null, now);
@@ -299,6 +309,27 @@ public class ApplicationService {
 
     private static EmploymentIncome.Type employmentType(String value) {
         return value == null || value.isBlank() ? null : EmploymentIncome.Type.valueOf(value);
+    }
+
+    /** Task 38: a negative-area or non-serviceable pincode is turned away before any cost is incurred. */
+    private void assertLendableArea(String pincode) {
+        masters.findPincode(pincode).ifPresent(pin -> {
+            if (pin.negativeArea()) {
+                throw new BusinessException(LosErrors.NEGATIVE_AREA, "Pincode " + pin.pincode()
+                        + " is a negative area for the bank - new applications are not accepted");
+            }
+            if (!pin.serviceable()) {
+                throw new BusinessException(LosErrors.NOT_SERVICEABLE, "Pincode " + pin.pincode()
+                        + " is outside the bank's service area");
+            }
+        });
+    }
+
+    /** The address given on the application becomes (or updates) the customer's CURRENT address. */
+    private void saveAddress(Long customerId, PersonData p) {
+        if (p.address() != null) {
+            customers.saveAddress(customerId, p.address(), "Given on a loan application");
+        }
     }
 
     private static IndividualCustomerData toCustomer(PersonData p) {

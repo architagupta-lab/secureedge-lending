@@ -1,9 +1,0 @@
-spring:
-  main:
-    banner-mode: "off"     # JSON logs only - no ASCII banner for the log collector
-# Bank UAT: no seed data, Swagger on for testers. All secrets from env / Vault.
-springdoc:
-  swagger-ui:
-    enabled: true
-  api-docs:
-    enabled: true

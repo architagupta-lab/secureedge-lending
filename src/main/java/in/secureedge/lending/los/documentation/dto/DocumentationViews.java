@@ -15,7 +15,8 @@ public final class DocumentationViews {
 
     public record KfsView(Long id, String status, BigDecimal apr, BigDecimal netDisbursed, BigDecimal totalInterest,
             BigDecimal totalPayable, Instant shownAt, Instant acceptedAt, String acceptIp, String acceptDevice,
-            Long kfsDocId, Long sanctionLetterDocId, Long agreementDocId) {
+            Long kfsDocId, Long sanctionLetterDocId, Long agreementDocId, String language, Long kfsLocalDocId,
+            Long dpNoteDocId, Long chargesDocId) {
     }
 
     public record EsignView(String txnId, String status, Instant expiresAt, Long signedDocumentId, Instant completedAt) {

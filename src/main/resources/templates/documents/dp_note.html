@@ -1,0 +1,42 @@
+<html xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"/>
+<style>
+  @page { size: A4; margin: 22mm 20mm 20mm 20mm;
+          @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #888; } }
+  body { font-family: "Noto Sans"; font-size: 10pt; color: #1F2430; line-height: 1.5; }
+  h1 { font-size: 15pt; margin: 0 0 4mm 0; color: #D81F2C; text-align: center; letter-spacing: 1px; }
+  .brand { font-weight: 700; font-size: 12pt; }
+  .muted { color: #6B7280; font-size: 8.5pt; }
+  .frame { border: 1.5px solid #1F2430; padding: 6mm; margin-top: 4mm; }
+  .amount { font-size: 14pt; font-weight: 700; }
+  table { width: 100%; border-collapse: collapse; margin-top: 4mm; }
+  td { border: 1px solid #DADDE5; padding: 1.6mm 2mm; vertical-align: top; }
+  td.l { width: 40%; background: #F4F5F9; font-weight: 700; }
+  .sign { margin-top: 12mm; }
+</style>
+</head>
+<body>
+<p class="brand" th:text="${bank.name()}">Bank</p>
+<h1>DEMAND PROMISSORY NOTE</h1>
+<p class="muted" th:if="${dpDraft}">DRAFT - the wording below is sample text (legal reference PLACEHOLDER). The bank's
+legal team must approve it through Admin - Legal clauses.</p>
+<div class="frame">
+  <p>Place: <b th:text="${branch.name()}">Branch</b> &#160;&#160;&#160; Date: <b th:text="${date}">date</b></p>
+  <p class="amount" th:text="${fmt.inr(terms.amount())}">Rs 0</p>
+  <p>On demand, I/We, <b th:text="${customer.name()}">Name</b> (CIF <span th:text="${customer.cifNo()}">CIF</span>)<span th:if="${address != null}" th:text="${', residing at ' + address}"></span>,
+  promise to pay <b th:text="${bank.name()}">Bank</b> or order the sum of <b th:text="${fmt.inr(terms.amount())}">0</b>
+  together with interest at <b th:text="${#numbers.formatDecimal(terms.roi(), 1, 2) + '%'}">0%</b> per annum, for value
+  received under sanction <span th:text="${terms.sanctionNo()}">SAN</span>.</p>
+  <th:block th:each="c : ${dpClauses}">
+    <p><b th:text="${c.clauseNo + '. ' + c.title}">1. Clause</b><br/><span th:text="${c.body}">text</span></p>
+  </th:block>
+  <table>
+    <tr><td class="l">Application</td><td th:text="${app.applicationNo()}">APP</td></tr>
+    <tr><td class="l">Sanction</td><td th:text="${terms.sanctionNo()}">SAN</td></tr>
+    <tr><td class="l">Tenure / EMI</td><td><span th:text="${terms.tenureMonths()}">0</span> months ·
+      <span th:text="${fmt.inr(terms.emi())}">0</span></td></tr>
+  </table>
+  <p class="sign">Executed electronically by the Borrower using Aadhaar eSign, together with the loan agreement.</p>
+</div>
+</body>
+</html>

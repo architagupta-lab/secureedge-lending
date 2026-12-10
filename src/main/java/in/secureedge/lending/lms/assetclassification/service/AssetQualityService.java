@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 /** Classification (per borrower) and provisioning (per loan, month-end). */
 @Service
 @RequiredArgsConstructor
-public class AssetQualityService {
+public class AssetQualityService implements in.secureedge.lending.lms.assetclassification.api.AssetQualityApi {
 
     private final LoanAccountApi loans;
     private final CreditApi credit;
@@ -33,6 +33,7 @@ public class AssetQualityService {
     }
 
     /** Borrower-level IRACP for one customer (EOD #7, one transaction per borrower). */
+    @Override
     @Transactional
     public void classifyBorrower(Long customerId, LocalDate date) {
         List<LoanView> ls = loans.servicedLoansOfCustomer(customerId);

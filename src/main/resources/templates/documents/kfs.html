@@ -23,7 +23,7 @@
 <h1>Key Fact Statement</h1>
 <p class="muted">Part 1 - Interest rate and fees/charges. Application <span th:text="${app.applicationNo()}">APP</span>,
 sanction <span th:text="${terms.sanctionNo()}">SAN</span>, dated <span th:text="${date}">date</span>.
-Borrower: <b th:text="${customer.name()}">Name</b> (CIF <span th:text="${customer.cifNo()}">CIF</span>).</p>
+Borrower: <b th:text="${customer.name()}">Name</b> (CIF <span th:text="${customer.cifNo()}">CIF</span>)<span th:if="${address != null}" th:text="${', ' + address}"></span>.</p>
 
 <table class="key">
   <tr><th colspan="2">Loan</th></tr>

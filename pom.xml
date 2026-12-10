@@ -79,7 +79,11 @@
 
         <!-- Documents: Thymeleaf templates -> PDF (Blueprint 6.2: OpenHTMLtoPDF) -->
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-thymeleaf</artifactId></dependency>
-        <dependency><groupId>com.openhtmltopdf</groupId><artifactId>openhtmltopdf-pdfbox</artifactId><version>1.0.10</version></dependency>
+        <!-- 1.2.x (maintained fork, PDFBox 3). Hindi documents are laid out by the Java2D renderer (JDK text shaping for
+             Devanagari conjuncts / matras) and drawn into the PDF as vector shapes through pdfbox-graphics2d. -->
+        <dependency><groupId>io.github.openhtmltopdf</groupId><artifactId>openhtmltopdf-pdfbox</artifactId><version>1.2.4</version></dependency>
+        <dependency><groupId>io.github.openhtmltopdf</groupId><artifactId>openhtmltopdf-java2d</artifactId><version>1.2.4</version></dependency>
+        <dependency><groupId>de.rototor.pdfbox</groupId><artifactId>graphics2d</artifactId><version>3.0.5</version></dependency>
 
         <!-- API docs (Swagger UI enabled only outside prod) -->
         <dependency><groupId>org.springdoc</groupId><artifactId>springdoc-openapi-starter-webmvc-ui</artifactId><version>${springdoc.version}</version></dependency>

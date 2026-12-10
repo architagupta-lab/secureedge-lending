@@ -1,5 +1,7 @@
 package in.secureedge.lending.los.documentation.service;
 
+import in.secureedge.lending.los.documentation.model.LanguagePreference;
+import in.secureedge.lending.los.documentation.model.LegalClause;
 import in.secureedge.lending.los.documentation.config.BankProperties;
 import in.secureedge.lending.los.documentation.dto.DocumentationViews;
 
@@ -65,6 +67,8 @@ public class DocumentationService implements DocumentationApi {
 
     static final String OWNER = "LOS_APPLICATION";
     private static final String AUDIT = "LOS_DOCUMENTATION";
+    private static final Set<String> DOC_TYPES = Set.of("SANCTION_LETTER", "KFS", "KFS_LOCAL", "LOAN_AGREEMENT", "DP_NOTE",
+            "SCHEDULE_OF_CHARGES", "ESIGN_PACK", "SIGNED_AGREEMENT");
 
     private final ApplicationApi applications;
     private final SanctionApi sanctions;
@@ -82,6 +86,8 @@ public class DocumentationService implements DocumentationApi {
     private final KfsRepository kfsRepo;
     private final EsignRequestRepository esignRepo;
     private final MandateRepository mandateRepo;
+    private final in.secureedge.lending.los.documentation.repository.LanguagePreferenceRepository languages;
+    private final in.secureedge.lending.los.documentation.repository.LegalClauseRepository legalClauses;
     private final BankProperties bank;
     private final ObjectMapper json;
     private final in.secureedge.lending.platform.ai.api.AiGateway ai;
@@ -112,6 +118,8 @@ public class DocumentationService implements DocumentationApi {
         m.put("product", p);
         m.put("branch", branch);
         m.put("customer", customer);
+        // task 38: the borrower's communication address on the letter, KFS, agreement and DP note
+        m.put("address", customers.communicationAddress(app.primaryCustomerId()).map(a -> a.singleLine()).orElse(null));
         m.put("terms", t);
         m.put("upfront", upfront);
         m.put("net", net);
@@ -122,6 +130,15 @@ public class DocumentationService implements DocumentationApi {
         m.put("lastInstalment", schedule.last());
         m.put("date", businessDate.today());
         m.put("fmt", new Fmt());
+        // task 36: schedule of charges + the bank's legal clauses (agreement, DP note)
+        m.put("charges", products.scheduleOfCharges(p.code()));
+        var agreementClauses = legalClauses.findByDocumentTypeAndLanguageAndActiveTrueOrderByClauseNo("LOAN_AGREEMENT", "en");
+        var dpClauses = legalClauses.findByDocumentTypeAndLanguageAndActiveTrueOrderByClauseNo("DP_NOTE", "en");
+        m.put("agreementClauses", agreementClauses);
+        m.put("dpClauses", dpClauses);
+        m.put("agreementDraft", agreementClauses.stream().anyMatch(LegalClause::placeholder));
+        m.put("dpDraft", dpClauses.isEmpty() || dpClauses.stream().anyMatch(LegalClause::placeholder));
+        String language = languageOf(appId);
 
         String base = app.applicationNo().replace('/', '-');
         DocumentDto letter = documents.generatePdf(OWNER, appId, null, "SANCTION_LETTER", "sanction_letter", m,
@@ -129,12 +146,27 @@ public class DocumentationService implements DocumentationApi {
         DocumentDto kfsDoc = documents.generatePdf(OWNER, appId, null, "KFS", "kfs", m, "KFS-" + base + ".pdf");
         DocumentDto agreement = documents.generatePdf(OWNER, appId, null, "LOAN_AGREEMENT", "loan_agreement", m,
                 "Loan-Agreement-" + base + ".pdf");
+        DocumentDto dpNote = documents.generatePdf(OWNER, appId, null, "DP_NOTE", "dp_note", m, "DP-Note-" + base + ".pdf");
+        DocumentDto chargesDoc = documents.generatePdf(OWNER, appId, null, "SCHEDULE_OF_CHARGES", "schedule_of_charges", m,
+                "Schedule-of-Charges-" + base + ".pdf");
+        // Hindi copy for the customer; the English KFS stays the master (consistency check, legal record)
+        DocumentDto kfsLocal = LanguagePreference.HINDI.equals(language)
+                ? documents.generatePdf(OWNER, appId, null, "KFS_LOCAL", "kfs_hi", m, "KFS-Hindi-" + base + ".pdf",
+                        LanguagePreference.HINDI)
+                : null;
         Kfs kfs = kfsRepo.save(Kfs.builder().applicationId(appId).sanctionId(t.sanctionId()).kfsDocId(kfsDoc.id())
                 .sanctionLetterDocId(letter.id()).agreementDocId(agreement.id()).apr(apr).netDisbursed(net)
-                .totalInterest(schedule.totalInterest().amount()).totalPayable(totalPayable).language("en").build());
+                .totalInterest(schedule.totalInterest().amount()).totalPayable(totalPayable).language(language)
+                .dpNoteDocId(dpNote.id()).chargesDocId(chargesDoc.id()).kfsLocalDocId(kfsLocal == null ? null : kfsLocal.id())
+                .build());
         audit.record(AUDIT, kfs.getId(), "GENERATED", null, Map.of("sanctionNo", t.sanctionNo(), "apr", apr,
-                "netDisbursed", net, "totalPayable", totalPayable));
+                "netDisbursed", net, "totalPayable", totalPayable, "language", language));
         return kfs.getId();
+    }
+
+    /** The customer's language for this application (task 36): {@code en} unless set to {@code hi}. */
+    String languageOf(Long appId) {
+        return languages.findByApplicationId(appId).map(LanguagePreference::getLanguage).orElse(LanguagePreference.ENGLISH);
     }
 
     // ------------------------------------------------------------------ KFS acceptance
@@ -159,7 +191,7 @@ public class DocumentationService implements DocumentationApi {
         CustomerVerificationData c = customers.findForVerification(app.primaryCustomerId()).orElseThrow();
         notifications.sendSms(c.mobile(), "KFS_ACCEPT_OTP", Map.of("appNo", app.applicationNo(), "amount",
                 t.amount().setScale(0, RoundingMode.HALF_UP).toPlainString(), "otp", otp), Set.of("otp"),
-                app.applicationNo() + "/KFS");
+                app.applicationNo() + "/KFS", kfs.getLanguage());
         audit.record(AUDIT, kfs.getId(), "OTP_SENT", null, Map.of("to", Masking.last4(c.mobile())));
     }
 
@@ -194,10 +226,19 @@ public class DocumentationService implements DocumentationApi {
         checkConsistency(appId, kfs, agreement.content());
         CustomerVerificationData c = customers.findForVerification(
                 applications.findSummary(appId).orElseThrow().primaryCustomerId()).orElseThrow();
-        EsignPort.Initiation init = esign.initiate(agreement.content(), c.name(), "APP-" + appId);
+        // task 36: one signature covers agreement + DP note + schedule of charges (older sets: agreement only)
+        Long signDocId = kfs.getAgreementDocId();
+        byte[] toSign = agreement.content();
+        if (kfs.getDpNoteDocId() != null) {
+            toSign = EsignPack.merge(List.of(agreement.content(), documents.open(kfs.getDpNoteDocId()).content(),
+                    documents.open(kfs.getChargesDocId()).content()));
+            signDocId = documents.storeGeneratedFile(OWNER, appId, "ESIGN_PACK", "eSign-Pack-" + appId + ".pdf",
+                    "application/pdf", toSign).id();
+        }
+        EsignPort.Initiation init = esign.initiate(toSign, c.name(), "APP-" + appId);
         esignRepo.findFirstByApplicationIdOrderByIdDesc(appId).filter(e -> "INITIATED".equals(e.getStatus()))
                 .ifPresent(e -> e.ended("EXPIRED", Instant.now()));
-        esignRepo.save(new EsignRequest(appId, kfs.getId(), kfs.getAgreementDocId(), init.transactionId(), init.expiresAt()));
+        esignRepo.save(new EsignRequest(appId, kfs.getId(), signDocId, init.transactionId(), init.expiresAt()));
         audit.record(AUDIT, appId, "ESIGN_INITIATED", null, Map.of("txn", init.transactionId()));
         return init;
     }
@@ -237,7 +278,7 @@ public class DocumentationService implements DocumentationApi {
     }
 
     private static String pdfText(byte[] pdf) {
-        try (var d = org.apache.pdfbox.pdmodel.PDDocument.load(pdf)) {
+        try (var d = org.apache.pdfbox.Loader.loadPDF(pdf)) {
             var stripper = new org.apache.pdfbox.text.PDFTextStripper();
             stripper.setSortByPosition(true);
             return stripper.getText(d);
@@ -314,10 +355,12 @@ public class DocumentationService implements DocumentationApi {
     public Status status(Long appId) {
         Optional<Kfs> kfs = kfsRepo.findFirstByApplicationIdOrderByIdDesc(appId);
         Optional<Mandate> mandate = mandateRepo.findFirstByApplicationIdOrderByIdDesc(appId);
-        boolean signed = esignRepo.findFirstByApplicationIdOrderByIdDesc(appId).map(e -> "SIGNED".equals(e.getStatus()))
-                .orElse(false);
+        Optional<EsignRequest> signedReq = esignRepo.findFirstByApplicationIdOrderByIdDesc(appId)
+                .filter(e -> "SIGNED".equals(e.getStatus()));
+        boolean dpNoteSigned = signedReq.flatMap(e -> kfsRepo.findById(e.getKfsId()))
+                .map(k -> k.getDpNoteDocId() != null).orElse(false);
         return new Status(kfs.map(k -> k.getStatus() == Kfs.Status.ACCEPTED).orElse(false),
-                kfs.map(Kfs::getAcceptedAt).orElse(null), signed,
+                kfs.map(Kfs::getAcceptedAt).orElse(null), signedReq.isPresent(), dpNoteSigned,
                 mandate.map(x -> "ACTIVE".equals(x.getStatus())).orElse(false), mandate.map(Mandate::getType).orElse(null),
                 mandate.map(Mandate::getUmrn).orElse(null));
     }
@@ -329,7 +372,7 @@ public class DocumentationService implements DocumentationApi {
         Optional<EsignRequest> es = esignRepo.findFirstByApplicationIdOrderByIdDesc(appId);
         Optional<Mandate> md = mandateRepo.findFirstByApplicationIdOrderByIdDesc(appId);
         List<DocumentDto> docs = documents.list(OWNER, appId).stream()
-                .filter(d -> Set.of("SANCTION_LETTER", "KFS", "LOAN_AGREEMENT", "SIGNED_AGREEMENT").contains(d.docType()))
+                .filter(d -> DOC_TYPES.contains(d.docType()))
                 .toList();
         String s = app.status();
         boolean kfsGenerated = kfs.map(k -> k.getStatus() == Kfs.Status.GENERATED).orElse(false);
@@ -343,7 +386,8 @@ public class DocumentationService implements DocumentationApi {
         return new DocumentationViews.Summary(appId, s,
                 kfs.map(k -> new DocumentationViews.KfsView(k.getId(), k.getStatus().name(), k.getApr(), k.getNetDisbursed(),
                         k.getTotalInterest(), k.getTotalPayable(), k.getShownAt(), k.getAcceptedAt(), k.getAcceptIp(),
-                        k.getAcceptDevice(), k.getKfsDocId(), k.getSanctionLetterDocId(), k.getAgreementDocId())).orElse(null),
+                        k.getAcceptDevice(), k.getKfsDocId(), k.getSanctionLetterDocId(), k.getAgreementDocId(),
+                        k.getLanguage(), k.getKfsLocalDocId(), k.getDpNoteDocId(), k.getChargesDocId())).orElse(null),
                 es.map(e -> new DocumentationViews.EsignView(e.getTxnId(), e.getStatus(), e.getExpiresAt(),
                         e.getSignedDocumentId(), e.getCompletedAt())).orElse(null),
                 md.map(x -> new DocumentationViews.MandateView(x.getType(), x.getUmrn(), Masking.last4(x.getBankAccount()),

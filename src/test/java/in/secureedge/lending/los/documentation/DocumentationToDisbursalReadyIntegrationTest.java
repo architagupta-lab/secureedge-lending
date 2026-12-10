@@ -66,13 +66,13 @@ class DocumentationToDisbursalReadyIntegrationTest extends PostgresIntegrationTe
         }
         assertThat(k.at("/data/kfs/apr").decimalValue()).isEqualByComparingTo("12.74");
         assertThat(k.at("/data/kfs/netDisbursed").decimalValue()).isEqualByComparingTo("294690.00");
-        assertThat(k.at("/data/documents").size()).isEqualTo(3);
+        assertThat(k.at("/data/documents").size()).isEqualTo(5); // + DP note, schedule of charges (task 36)
 
         // the KFS PDF really shows the figures (text extracted with PDFBox)
         byte[] pdf = mvc.perform(get(base + "/documents/" + k.at("/data/kfs/kfsDocId").asLong() + "/download")
                 .header("Authorization", j.maker)).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         String text;
-        try (PDDocument doc = PDDocument.load(pdf)) {
+        try (PDDocument doc = org.apache.pdfbox.Loader.loadPDF(pdf)) {
             text = new PDFTextStripper().getText(doc);
         }
         assertThat(text).contains("Key Fact Statement", "12.74%", "\u20B92,94,690.00", "\u20B93,00,000.00", "\u20B99,893.00")

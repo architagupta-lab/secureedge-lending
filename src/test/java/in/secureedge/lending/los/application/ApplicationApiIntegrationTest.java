@@ -121,7 +121,8 @@ class ApplicationApiIntegrationTest extends PostgresIntegrationTest {
         return """
                 {"channel":"BRANCH","productCode":"PL_SALARIED","branchCode":"%s","requestedAmount":300000.00,
                  "tenureMonths":36,"purpose":"MEDICAL","primaryApplicant":{"name":"Ravi Kumar","dob":"1990-04-12",
-                 "pan":"%s","mobile":"9876543210","employmentType":"SALARIED","monthlyIncome":55000.00}}"""
+                 "pan":"%s","mobile":"9876543210","employmentType":"SALARIED","monthlyIncome":55000.00,
+                 "address":{"line1":"12 Gandhi Maidan Road","pincode":"800001"}}}"""
                 .formatted(branch, panValue);
     }
 

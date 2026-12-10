@@ -7,7 +7,6 @@ import in.secureedge.lending.platform.ai.api.AiFeature;
 import in.secureedge.lending.platform.ai.api.AiMode;
 import in.secureedge.lending.platform.audit.api.AuditApi;
 import in.secureedge.lending.platform.common.security.UserContext;
-import in.secureedge.lending.platform.common.exception.AccessDeniedBusinessException;
 import in.secureedge.lending.platform.common.exception.BusinessException;
 import in.secureedge.lending.platform.common.exception.NotFoundException;
 import in.secureedge.lending.platform.notification.api.NotificationApi;
@@ -17,7 +16,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -30,6 +28,7 @@ public class AiAdminService {
 
     private static final Set<String> SCOPES = Set.of("GLOBAL", "PRODUCT", "BRANCH", "CHANNEL");
 
+    private final in.secureedge.lending.platform.workflow.api.MakerCheckerApi makerChecker;
     private final AiJdbcRepository aiJdbcRepository;
     private final ObjectMapper json;
     private final AuditApi audit;
@@ -70,9 +69,8 @@ public class AiAdminService {
         Map<String,
                 Object> ch = aiJdbcRepository.lockPendingFeatureChange(changeId).stream().findFirst().orElseThrow(() -> new NotFoundException("AI-404",
                         "No pending change"));
-        if (Objects.equals(((Number) ch.get("requested_by")).longValue(), user.userId())) {
-            throw new AccessDeniedBusinessException("AI-103", "Maker-checker: the requester cannot approve an AI switch change");
-        }
+        makerChecker.requireDifferentUser(((Number) ch.get("requested_by")).longValue(), user.userId(), "AI-103",
+                "Maker-checker: the requester cannot approve an AI switch change");
         String feature = (String) ch.get("feature_code");
         SwitchChange c = read(ch.get("payload").toString());
         aiJdbcRepository.upsertFeatureSetting(feature, c.scopeType(), c.scopeId(), c.mode().name(), threshold(c), provider(c), modelVersion(c),

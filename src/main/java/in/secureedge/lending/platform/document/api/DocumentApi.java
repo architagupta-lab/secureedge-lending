@@ -18,6 +18,13 @@ public interface DocumentApi {
     DocumentDto generatePdf(String ownerType, Long ownerId, Long partyId, String docType, String template,
             java.util.Map<String, Object> model, String fileName);
 
+    /**
+     * Same as {@link #generatePdf(String, Long, Long, String, String, java.util.Map, String)} in a language:
+     * {@code en} (searchable text) or {@code hi} (Devanagari drawn as vector outlines - not searchable).
+     */
+    DocumentDto generatePdf(String ownerType, Long ownerId, Long partyId, String docType, String template,
+            java.util.Map<String, Object> model, String fileName, String language);
+
     /** Stores a PDF received from a trusted integration (e.g. eSign ASP) after type + integrity checks. */
     DocumentDto storeTrusted(String ownerType, Long ownerId, Long partyId, String docType, String fileName,
             byte[] pdf);
