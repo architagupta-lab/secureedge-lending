@@ -1,0 +1,24 @@
+# Template for config/application-local.yml (developer laptop only).
+# 1. Copy this file to config/application-local.yml (that file is in .gitignore and never committed).
+# 2. Fill the values (get keys/passwords from the team lead through a password manager,
+#    never through Git, WhatsApp or email).
+# 3. Restart the app. Without this file everything runs on free mocks.
+spring:
+  mail:
+    host: smtp.gmail.com
+    port: 587
+    username: <your mail account>
+    password: <app password, not the normal password>
+
+secureedge:
+  integration:
+    # Verify Edge: ONE whitelisted IP per account, so real calls work only from that network.
+    verify-edge:
+      mode: mock            # http = real API (billed)
+      base-url: https://verify.secureedge.in/api/v1/platform
+      client-id: <client-id from the dashboard>
+      api-key: <x-api-key from the dashboard>
+    email:
+      mode: mock            # smtp = real e-mail through spring.mail above
+  alerts:
+    emails: <ops alert address(es), comma-separated>

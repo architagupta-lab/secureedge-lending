@@ -45,6 +45,18 @@ class AdminConfigIntegrationTest extends PostgresIntegrationTest {
         JsonNode created = j.body(send(post("/api/v1/admin/products"), ok).andExpect(status().isCreated()));
         long id = created.at("/data/id").asLong();
         assertThat(created.at("/data/cardRate").decimalValue()).isEqualByComparingTo("11.25");
+        // the list carries benchmark + spread, so an edit form can send them back unchanged
+        JsonNode all = j.body(mvc.perform(get("/api/v1/admin/products").header("Authorization", admin)));
+        JsonNode home = null;
+        for (JsonNode p : all.at("/data")) {
+            if ("HL_STANDARD".equals(p.path("code").asText())) {
+                home = p;
+            }
+        }
+        assertThat(home).isNotNull();
+        assertThat(home.path("benchmark").asText()).isEqualTo("REPO");
+        assertThat(home.path("spread").decimalValue()).isEqualByComparingTo("2.75");
+        assertThat(created.at("/data/benchmark").isNull() || created.at("/data/benchmark").isMissingNode()).isTrue();
 
         expect(post("/api/v1/admin/products"), ok, "PRD-101"); // same code + start date
         expect(post("/api/v1/admin/products"), product(code + "X", "900000", "500000", 12, 60, "FIXED", "11", "NEAREST_RUPEE", "2027-01-01", null, false,

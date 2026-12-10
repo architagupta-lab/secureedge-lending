@@ -12,31 +12,51 @@ import in.secureedge.lending.platform.integration.client.PayloadMasker;
 import java.net.http.HttpClient;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
 
 /**
- * Verify Edge REST adapter.
+ * Verify Edge REST adapter (https://verify.secureedge.in/docs, base URL .../api/v1/platform).
  *
- * <p><b>The request/response field names below are ASSUMED</b> (see docs/integrations/VERIFY_EDGE.md);
- * confirm them with the Verify Edge team and adjust only the {@code map*} methods and paths. Retry,
- * timeouts, masking, logging and the port contract stay as they are.
+ * <p>Every call is a POST to {@code /execute/<api>} with the {@code client-id} and {@code x-api-key} headers.
+ * Success envelope: {@code {"status":"TXN", "data":{...}}}; failure: {@code status} NOT_FOUND / ERR.
  *
- * <p>Retries on network errors / timeouts / 5xx (default 2 extra attempts with linear backoff). A 4xx
- * is a definitive answer and is not retried. After the last failure the result is ERROR and the caller
- * falls back to a manual check (Blueprint 11).
+ * <ul>
+ *   <li>PAN: {@code pan-plus} first (returns the registered name); if it is down (timeout, 5xx, ERR) the
+ *       {@code uti-pan-verification} API is used as a fallback (returns name_match / dob_match flags).</li>
+ *   <li>UPI name: {@code contact-upi-directory} (mobile -> VPAs), then {@code upi-verification} on the VPAs
+ *       (VPA -> name), first valid one wins.</li>
+ *   <li>Bank account: {@code bank-account-verification} (penny drop).</li>
+ *   <li>IFSC: {@code ifsc-lookup}.</li>
+ * </ul>
+ *
+ * <p>Retries on network errors, timeouts, 5xx and 429 (default 2 extra attempts, linear backoff). A 404 is
+ * NOT_FOUND and other 4xx about the input are INVALID, but 401/403 (credentials) and "insufficient balance"
+ * are our problem, not the customer's, so they are ERROR. After the last failure the result is ERROR and
+ * the KYC module sends the check to manual REVIEW (Blueprint 11).
  */
 @Component
 @ConditionalOnProperty(prefix = "secureedge.integration.verify-edge", name = "mode", havingValue = "http")
 class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
+
+    static final String PAN_PLUS = "/execute/pan-plus";
+    static final String UTI_PAN = "/execute/uti-pan-verification";
+    static final String UPI_DIRECTORY = "/execute/contact-upi-directory";
+    static final String UPI_VERIFY = "/execute/upi-verification";
+    static final String BANK_ACCOUNT = "/execute/bank-account-verification";
+    static final String IFSC = "/execute/ifsc-lookup";
+
+    /** At most this many VPAs of one mobile are checked for a name (each check is billed). */
+    static final int MAX_VPAS = 3;
 
     private static final Logger log = LoggerFactory.getLogger(VerifyEdgeHttpAdapter.class);
     private static final String SYSTEM = "VERIFYEDGE";
@@ -59,40 +79,154 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
         this.client = RestClient.builder()
                 .baseUrl(props.baseUrl())
                 .requestFactory(factory)
-                .defaultHeader("X-Api-Key", props.apiKey() == null ? "" : props.apiKey())
+                .defaultHeader("client-id", props.clientId() == null ? "" : props.clientId())
+                .defaultHeader("x-api-key", props.apiKey() == null ? "" : props.apiKey())
                 .build();
     }
 
+    // ------------------------------------------------------------------ PAN
+
     @Override
     public CheckResult verifyPan(String pan, String nameHint, LocalDate dob, String ref) {
+        Reply plus = call(PAN_PLUS, Map.of("pan_number", pan), ref);
+        if (plus.status() != VerificationStatus.ERROR) {
+            return panPlusResult(plus);
+        }
+        log.warn("Verify Edge PAN Plus unavailable for {}, falling back to UTI PAN verification", ref);
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("pan", pan);
-        body.put("name", nameHint);
+        body.put("pan_number", pan);
+        body.put("cardName", nameHint);
         body.put("dob", dob == null ? null : dob.toString());
-        body.put("referenceId", ref);
-        return call(HttpMethod.POST, "/pan/verify", body, ref, "registeredName");
+        Reply uti = call(UTI_PAN, body, ref);
+        if (uti.status() == VerificationStatus.ERROR) {
+            return uti.result(null, "PAN services unavailable (PAN Plus and UTI)");
+        }
+        return utiResult(uti, nameHint);
     }
+
+    private static CheckResult panPlusResult(Reply r) {
+        if (r.status() != VerificationStatus.VERIFIED) {
+            return r.result(null, r.message());
+        }
+        JsonNode d = r.data();
+        String panStatus = text(d, "pan_status");
+        if (isInvalidPanStatus(panStatus)) {
+            return r.withStatus(VerificationStatus.INVALID, text(d, "name"), "PAN status: " + panStatus);
+        }
+        return r.result(text(d, "name"), panStatus == null ? null : "PAN status: " + panStatus);
+    }
+
+    /**
+     * UTI does not return the registered name, only whether the name we sent matches. A match returns our
+     * own name (KYC scores it 100); a mismatch returns no name (KYC scores it 0 -> FAILED, overridable).
+     */
+    private static CheckResult utiResult(Reply r, String nameHint) {
+        if (r.status() != VerificationStatus.VERIFIED) {
+            return r.result(null, r.message());
+        }
+        JsonNode d = r.data();
+        String panStatus = text(d, "pan_status");
+        if (isInvalidPanStatus(panStatus)) {
+            return r.withStatus(VerificationStatus.INVALID, null, "PAN status: " + panStatus + " (UTI)");
+        }
+        boolean nameMatch = yes(d.get("name_match"));
+        String note = "Checked via UTI fallback; name match: " + (nameMatch ? "yes" : "no")
+                + ", DOB match: " + (yes(d.get("dob_match")) ? "yes" : "no");
+        return r.result(nameMatch ? nameHint : null, note);
+    }
+
+    private static boolean isInvalidPanStatus(String panStatus) {
+        if (panStatus == null) {
+            return false;
+        }
+        String s = panStatus.toUpperCase(Locale.ROOT);
+        return s.contains("INVALID") || s.contains("DEACTIVAT") || s.contains("DELETED") || s.contains("FAKE")
+                || s.contains("NOT VALID");
+    }
+
+    // ------------------------------------------------------------------ UPI
 
     @Override
     public CheckResult mobileToUpiName(String mobile, String nameHint, String ref) {
-        return call(HttpMethod.POST, "/upi/mobile-lookup", Map.of("mobile", mobile, "referenceId", ref), ref, "upiName");
+        Reply dir = call(UPI_DIRECTORY, Map.of("mobile_number", mobile), ref);
+        if (dir.status() != VerificationStatus.VERIFIED) {
+            return dir.result(null, dir.message());
+        }
+        JsonNode vpas = dir.data().path("upi_list");
+        if (!vpas.isArray() || vpas.isEmpty()) {
+            return dir.withStatus(VerificationStatus.NOT_FOUND, null, "No UPI ID linked to this mobile");
+        }
+        Reply last = dir;
+        int checked = 0;
+        for (JsonNode vpa : vpas) {
+            if (checked++ == MAX_VPAS) {
+                break;
+            }
+            Reply v = call(UPI_VERIFY, Map.of("vpa", vpa.asText()), ref);
+            last = v;
+            if (v.status() == VerificationStatus.VERIFIED && !"false".equalsIgnoreCase(text(v.data(), "is_valid"))
+                    && text(v.data(), "name") != null) {
+                return v.result(text(v.data(), "name"), null);
+            }
+        }
+        return last.status() == VerificationStatus.ERROR ? last.result(null, last.message())
+                : last.withStatus(VerificationStatus.NOT_FOUND, null, "No valid UPI ID with a name for this mobile");
     }
+
+    // ------------------------------------------------------------------ bank account / IFSC
 
     @Override
     public CheckResult verifyBankAccount(String accountNumber, String ifsc, String nameHint, String ref) {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("accountNumber", accountNumber);
+        body.put("account_number", accountNumber);
         body.put("ifsc", ifsc);
         body.put("name", nameHint);
-        body.put("referenceId", ref);
-        return call(HttpMethod.POST, "/bank-account/verify", body, ref, "accountHolderName");
+        Reply r = call(BANK_ACCOUNT, body, ref);
+        if (r.status() != VerificationStatus.VERIFIED) {
+            return r.result(null, r.message());
+        }
+        JsonNode d = r.data();
+        // The docs show data.account_exists + data.name_at_bank; live responses show verified + data.active
+        // + data.beneficiary_name. Both shapes are read.
+        String name = text(d, "name_at_bank") != null ? text(d, "name_at_bank") : text(d, "beneficiary_name");
+        if (!accountExists(d, r.root())) {
+            String reason = text(d, "reason");
+            return r.withStatus(VerificationStatus.INVALID, name,
+                    "Account not active or does not exist" + (reason == null ? "" : ": " + reason));
+        }
+        return r.result(name, null);
+    }
+
+    /** account_exists, else active, else top-level verified; true when the response says nothing. */
+    private static boolean accountExists(JsonNode data, JsonNode root) {
+        if (data.has("account_exists")) {
+            return yes(data.get("account_exists"));
+        }
+        if (data.has("active")) {
+            return yes(data.get("active"));
+        }
+        return !root.has("verified") || yes(root.get("verified"));
     }
 
     @Override
     public CheckResult lookupIfsc(String ifsc, String ref) {
-        return call(HttpMethod.GET, "/ifsc/" + ifsc, null, ref, null);
+        Reply r = call(IFSC, Map.of("ifsc", ifsc), ref);
+        if (r.status() != VerificationStatus.VERIFIED) {
+            return r.result(null, r.message());
+        }
+        String bank = text(r.data(), "bank");
+        if (bank == null) {
+            return r.withStatus(VerificationStatus.NOT_FOUND, null, "IFSC not found");
+        }
+        String branch = text(r.data(), "branch");
+        return r.result(branch == null ? bank : bank + " - " + branch, null);
     }
 
+    // ------------------------------------------------------------------ transport
+
+    /** One API call with retries; the reply carries the mapped status, the parsed body and the log row. */
+    private Reply call(String path, Object body, String ref) {
+        String maskedRequest = PayloadMasker.mask(write(body));
     @Override
     public ChequeOcrResult ocrCheque(byte[] image, String contentType, String nameHint, String ref) {
         Map<String, Object> body = new LinkedHashMap<>();
@@ -123,23 +257,33 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
 
     private Exec exec(HttpMethod method, String path, Object body, String maskedRequest, String ref, String nameField) {
         int attempts = props.retries() + 1;
-        CheckResult last = null;
+        Reply last = null;
         for (int attempt = 1; attempt <= attempts; attempt++) {
             long start = System.nanoTime();
             try {
-                RestClient.RequestBodySpec spec = client.method(method).uri(path).contentType(MediaType.APPLICATION_JSON);
-                if (body != null) {
-                    spec.body(body);
-                }
-                String raw = spec.retrieve().body(String.class);
-                long ms = elapsed(start);
-                JsonNode node = json.readTree(raw == null ? "{}" : raw);
-                CheckResult mapped = map(node, nameField);
+                String raw = client.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body)
+                        .retrieve().body(String.class);
+                JsonNode root = json.readTree(raw == null || raw.isBlank() ? "{}" : raw);
+                VerificationStatus status = envelopeStatus(root);
+                String message = status == VerificationStatus.VERIFIED ? null : text(root, "message");
                 Long logId = callLog.log(SYSTEM, path, ref, attempt, maskedRequest, PayloadMasker.mask(raw), 200,
+                        status.name(), message, elapsed(start));
+                return new Reply(status, root, logId, message == null ? defaultMessage(status) : message);
                         mapped.status().name(), mapped.message(), ms);
                 return new Exec(new CheckResult(mapped.status(), mapped.nameReturned(), mapped.vendorRef(), logId,
                         mapped.message()), node);
             } catch (HttpClientErrorException e) {
+                int code = e.getStatusCode().value();
+                String raw = e.getResponseBodyAsString();
+                String message = messageOf(raw, e.getStatusText());
+                VerificationStatus status = clientErrorStatus(code, message);
+                Long logId = callLog.log(SYSTEM, path, ref, attempt, maskedRequest, PayloadMasker.mask(raw), code,
+                        status.name(), message, elapsed(start));
+                last = new Reply(status, parse(raw), logId, "Verify Edge: " + message);
+                if (code != 429) {
+                    return last; // the vendor answered definitively: no retry
+                }
+                log.warn("Verify Edge {} attempt {}/{} busy (429)", path, attempt, attempts);
                 // 4xx: the vendor answered definitively (bad input / not found). No retry.
                 long ms = elapsed(start);
                 VerificationStatus status = e.getStatusCode().value() == 404 ? VerificationStatus.NOT_FOUND
@@ -149,38 +293,85 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
                         e.getStatusText(), ms);
                 return new Exec(new CheckResult(status, null, null, logId, "Rejected by Verify Edge: " + e.getStatusText()), null);
             } catch (Exception e) {
-                long ms = elapsed(start);
-                Integer http = e instanceof org.springframework.web.client.HttpServerErrorException se
-                        ? se.getStatusCode().value() : null;
+                Integer http = e instanceof HttpServerErrorException se ? se.getStatusCode().value() : null;
                 Long logId = callLog.log(SYSTEM, path, ref, attempt, maskedRequest, null, http, "ERROR",
-                        e.getClass().getSimpleName() + ": " + e.getMessage(), ms);
+                        e.getClass().getSimpleName() + ": " + e.getMessage(), elapsed(start));
                 log.warn("Verify Edge {} attempt {}/{} failed: {}", path, attempt, attempts, e.toString());
-                last = new CheckResult(VerificationStatus.ERROR, null, null, logId,
+                last = new Reply(VerificationStatus.ERROR, json.createObjectNode(), logId,
                         "Verification service unavailable");
+            }
+            if (attempt < attempts) {
                 sleep(props.retryBackoff().toMillis() * attempt);
             }
         }
         return new Exec(last, null);
     }
 
-    /** ASSUMED response: {"status":"VALID|NOT_FOUND|INVALID","<nameField>":"...","txnId":"..."} (+bank/branch for IFSC). */
-    private static CheckResult map(JsonNode n, String nameField) {
-        String status = n.path("status").asText("");
-        VerificationStatus s = switch (status.toUpperCase()) {
-            case "VALID", "ACTIVE", "SUCCESS", "VERIFIED" -> VerificationStatus.VERIFIED;
-            case "NOT_FOUND", "NO_RECORD" -> VerificationStatus.NOT_FOUND;
-            case "INVALID", "INACTIVE", "CLOSED" -> VerificationStatus.INVALID;
-            default -> VerificationStatus.ERROR;
-        };
-        String name = nameField != null ? textOrNull(n, nameField)
-                : textOrNull(n, "bank") == null ? null : textOrNull(n, "bank") + " - " + n.path("branch").asText("");
-        return new CheckResult(s, name, textOrNull(n, "txnId"), null,
-                s == VerificationStatus.VERIFIED ? null : n.path("message").asText(status));
+    /** status TXN -> VERIFIED; NOT_FOUND / DETAILS_NOT_FOUND -> NOT_FOUND; ERR or anything else -> ERROR. */
+    static VerificationStatus envelopeStatus(JsonNode root) {
+        String status = text(root, "status") == null ? "" : text(root, "status").toUpperCase(Locale.ROOT);
+        String sub = text(root, "sub_code") == null ? "" : text(root, "sub_code").toUpperCase(Locale.ROOT);
+        if (status.contains("NOT_FOUND") || sub.contains("NOT_FOUND")) {
+            return VerificationStatus.NOT_FOUND;
+        }
+        if ("TXN".equals(status) || "SUCCESS".equals(status)) {
+            return VerificationStatus.VERIFIED;
+        }
+        return VerificationStatus.ERROR;
     }
 
-    private static String textOrNull(JsonNode n, String field) {
-        JsonNode v = n.get(field);
-        return v == null || v.isNull() ? null : v.asText();
+    /**
+     * 404 -> NOT_FOUND. 401/403 (our credentials), 429 (busy) and "insufficient balance" -> ERROR, so the
+     * applicant is not failed for our own problem. Any other 4xx is a rejected input -> INVALID.
+     */
+    static VerificationStatus clientErrorStatus(int code, String message) {
+        if (code == 404) {
+            return VerificationStatus.NOT_FOUND;
+        }
+        boolean balance = message != null && message.toLowerCase(Locale.ROOT).contains("balance");
+        if (code == 401 || code == 403 || code == 429 || balance) {
+            return VerificationStatus.ERROR;
+        }
+        return VerificationStatus.INVALID;
+    }
+
+    private static String defaultMessage(VerificationStatus status) {
+        return switch (status) {
+            case VERIFIED -> null;
+            case NOT_FOUND -> "No record found";
+            case INVALID -> "Rejected by Verify Edge";
+            case ERROR -> "Verification service unavailable";
+        };
+    }
+
+    private String messageOf(String raw, String fallback) {
+        String m = text(parse(raw), "message");
+        return m == null ? fallback : m;
+    }
+
+    private JsonNode parse(String raw) {
+        try {
+            return json.readTree(raw == null || raw.isBlank() ? "{}" : raw);
+        } catch (Exception e) {
+            return json.createObjectNode();
+        }
+    }
+
+    private static String text(JsonNode n, String field) {
+        JsonNode v = n == null ? null : n.get(field);
+        return v == null || v.isNull() || v.isMissingNode() ? null : v.asText();
+    }
+
+    /** true / "true" / "yes" / "y" / "match" / "matched" -> true. */
+    private static boolean yes(JsonNode v) {
+        if (v == null || v.isNull()) {
+            return false;
+        }
+        if (v.isBoolean()) {
+            return v.booleanValue();
+        }
+        String s = v.asText().trim().toLowerCase(Locale.ROOT);
+        return s.equals("true") || s.equals("yes") || s.equals("y") || s.equals("match") || s.equals("matched");
     }
 
     private String write(Object body) {
@@ -200,6 +391,27 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
             Thread.sleep(ms);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+        }
+    }
+
+    /** Mapped reply of one API: status, whole response, data node, log row and reason. */
+    private record Reply(VerificationStatus status, JsonNode root, Long logId, String message) {
+
+        JsonNode data() {
+            JsonNode d = root.get("data");
+            return d == null || d.isNull() ? root.path("data") : d;
+        }
+
+        String vendorRef() {
+            return text(root, "transaction_id");
+        }
+
+        CheckResult result(String name, String note) {
+            return new CheckResult(status, name, vendorRef(), logId, status == VerificationStatus.VERIFIED ? note : message);
+        }
+
+        CheckResult withStatus(VerificationStatus s, String name, String note) {
+            return new CheckResult(s, name, vendorRef(), logId, note);
         }
     }
 }

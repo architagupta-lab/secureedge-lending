@@ -7,7 +7,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -23,37 +22,54 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-/** Adapter behaviour against a real HTTP server: mapping, retry, timeout, 4xx, masking in logs. */
+/**
+ * Adapter against a real local HTTP server that answers like Verify Edge (https://verify.secureedge.in/docs):
+ * paths, headers, response mapping, PAN Plus -> UTI fallback, retries, 4xx handling and log masking.
+ */
 class VerifyEdgeHttpAdapterTest {
 
+    /** One scripted answer: HTTP status (0 = hang past the read timeout, then 200) and JSON body. */
+    record Answer(int status, String body) {
+    }
+
     private HttpServer server;
-    private final AtomicInteger calls = new AtomicInteger();
-    private final AtomicReference<Responder> responder = new AtomicReference<>();
+    private final Map<String, List<Answer>> script = new ConcurrentHashMap<>();
+    private final Map<String, AtomicInteger> calls = new ConcurrentHashMap<>();
+    private final List<String> requests = new CopyOnWriteArrayList<>();
+    private final List<String> headers = new CopyOnWriteArrayList<>();
     private final ApiCallLogger callLog = mock(ApiCallLogger.class);
     private VerifyEdgeHttpAdapter adapter;
-
-    interface Responder { int status(int call); }
-    private final AtomicReference<String> body = new AtomicReference<>("{}");
 
     @BeforeEach
     void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", ex -> {
-            int n = calls.incrementAndGet();
-            ex.getRequestBody().readAllBytes();
-            int status = responder.get().status(n);
-            if (status == 0) { // simulate hang -> client read timeout
-                try { Thread.sleep(1500); } catch (InterruptedException ignored) { }
+            String path = ex.getRequestURI().getPath();
+            int n = calls.computeIfAbsent(path, k -> new AtomicInteger()).incrementAndGet();
+            requests.add(path + " " + new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            headers.add(ex.getRequestHeaders().getFirst("client-id") + "|" + ex.getRequestHeaders().getFirst("x-api-key"));
+            List<Answer> answers = script.getOrDefault(path, List.of(new Answer(404, "{\"message\":\"no route\"}")));
+            Answer a = answers.get(Math.min(n, answers.size()) - 1);
+            int status = a.status();
+            if (status == 0) {
+                try {
+                    Thread.sleep(1500);
+                } catch (InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
                 status = 200;
             }
-            byte[] out = body.get().getBytes(StandardCharsets.UTF_8);
+            byte[] out = a.body().getBytes(StandardCharsets.UTF_8);
             ex.getResponseHeaders().add("Content-Type", "application/json");
             ex.sendResponseHeaders(status, out.length);
             ex.getResponseBody().write(out);
@@ -62,8 +78,8 @@ class VerifyEdgeHttpAdapterTest {
         server.start();
         when(callLog.log(any(), any(), any(), anyInt(), any(), any(), any(), any(), any(), anyLong())).thenReturn(77L);
         adapter = new VerifyEdgeHttpAdapter(new VerifyEdgeProperties("http",
-                "http://127.0.0.1:" + server.getAddress().getPort(), "key", Duration.ofSeconds(2),
-                Duration.ofMillis(800), 2, Duration.ofMillis(10)), callLog, new ObjectMapper());
+                "http://127.0.0.1:" + server.getAddress().getPort(), "client_test", "secret_test",
+                Duration.ofSeconds(2), Duration.ofMillis(800), 2, Duration.ofMillis(10)), callLog, new ObjectMapper());
     }
 
     @AfterEach
@@ -71,16 +87,33 @@ class VerifyEdgeHttpAdapterTest {
         server.stop(0);
     }
 
+    private void on(String path, Answer... answers) {
+        script.put(path, List.of(answers));
+    }
+
+    private int calls(String path) {
+        return calls.getOrDefault(path, new AtomicInteger()).get();
+    }
+
+    private static Answer ok(String json) {
+        return new Answer(200, json);
+    }
+
+    // ------------------------------------------------------------------ PAN
+
     @Test
-    void mapsSuccessfulPanResponse() {
-        responder.set(n -> 200);
-        body.set("{\"status\":\"VALID\",\"registeredName\":\"RAVI KUMAR\",\"txnId\":\"VE-1\"}");
+    void panPlusReturnsRegisteredNameAndSendsBothAuthHeaders() {
+        on(VerifyEdgeHttpAdapter.PAN_PLUS, ok("""
+                {"status":"TXN","message":"Success","transaction_id":"VE-1",
+                 "data":{"pan":"ABCDE1234F","name":"RAVI KUMAR","dob":"1990-04-12","pan_status":"VALID"}}"""));
         CheckResult r = adapter.verifyPan("ABCDE1234F", "Ravi Kumar", LocalDate.of(1990, 4, 12), "REF-1");
         assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
         assertThat(r.nameReturned()).isEqualTo("RAVI KUMAR");
         assertThat(r.vendorRef()).isEqualTo("VE-1");
         assertThat(r.apiLogId()).isEqualTo(77L);
-        assertThat(calls.get()).isEqualTo(1);
+        assertThat(requests.get(0)).startsWith("/execute/pan-plus ").contains("\"pan_number\":\"ABCDE1234F\"");
+        assertThat(headers.get(0)).isEqualTo("client_test|secret_test");
+        assertThat(calls(VerifyEdgeHttpAdapter.UTI_PAN)).isZero();
     }
 
     @Test
@@ -108,48 +141,164 @@ class VerifyEdgeHttpAdapterTest {
     }
 
     @Test
-    void retriesOn5xxThenSucceeds() {
-        responder.set(n -> n < 3 ? 503 : 200);
-        body.set("{\"status\":\"VALID\",\"accountHolderName\":\"RAVI KUMAR\"}");
-        CheckResult r = adapter.verifyBankAccount("123456789012", "SBIN0001234", "Ravi", "REF-2");
+    void panPlusDownFallsBackToUti() {
+        on(VerifyEdgeHttpAdapter.PAN_PLUS, new Answer(502, "{\"status\":\"ERR\",\"message\":\"upstream\"}"));
+        on(VerifyEdgeHttpAdapter.UTI_PAN, ok("""
+                {"status":"TXN","verified":true,"code":200,"sub_code":"SUCCESS","transaction_id":"UTI-9",
+                 "data":{"pan_status":"VALID","name_match":true,"dob_match":true}}"""));
+        CheckResult r = adapter.verifyPan("ABCDE1234F", "Ravi Kumar", LocalDate.of(1990, 4, 12), "REF-2");
+        assertThat(calls(VerifyEdgeHttpAdapter.PAN_PLUS)).isEqualTo(3); // 1 + 2 retries
+        assertThat(calls(VerifyEdgeHttpAdapter.UTI_PAN)).isEqualTo(1);
         assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
-        assertThat(calls.get()).isEqualTo(3);
+        assertThat(r.nameReturned()).isEqualTo("Ravi Kumar"); // name matched -> our own name, scored 100
+        assertThat(r.vendorRef()).isEqualTo("UTI-9");
+        assertThat(r.message()).contains("UTI");
+        assertThat(requests.get(3)).contains("\"cardName\":\"Ravi Kumar\"").contains("\"dob\":\"1990-04-12\"");
     }
 
     @Test
-    void givesUpAfterRetriesWithError() {
-        responder.set(n -> 500);
-        CheckResult r = adapter.mobileToUpiName("9876543210", "Ravi", "REF-3");
-        assertThat(r.status()).isEqualTo(VerificationStatus.ERROR);
-        assertThat(calls.get()).isEqualTo(3); // 1 + 2 retries
-    }
-
-    @Test
-    void readTimeoutCountsAsErrorAndIsRetried() {
-        responder.set(n -> n == 1 ? 0 : 200);
-        body.set("{\"status\":\"VALID\",\"upiName\":\"RAVI KUMAR\"}");
-        CheckResult r = adapter.mobileToUpiName("9876543210", "Ravi", "REF-4");
+    void panPlusErrStatusAlsoFallsBackAndUtiNameMismatchReturnsNoName() {
+        on(VerifyEdgeHttpAdapter.PAN_PLUS, ok("{\"status\":\"ERR\",\"message\":\"Service unavailable\",\"data\":{}}"));
+        on(VerifyEdgeHttpAdapter.UTI_PAN, ok("""
+                {"status":"TXN","verified":true,"data":{"pan_status":"VALID","name_match":false,"dob_match":true}}"""));
+        CheckResult r = adapter.verifyPan("ABCDE1234F", "Ravi Kumar", null, "REF-3");
         assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
-        assertThat(calls.get()).isEqualTo(2);
+        assertThat(r.nameReturned()).isNull(); // KYC scores 0 -> FAILED (officer can override)
     }
 
     @Test
-    void clientErrorIsDefinitiveAndNotRetried() {
-        responder.set(n -> 404);
-        body.set("{\"message\":\"no such PAN\"}");
-        CheckResult r = adapter.verifyPan("ABCDE1234F", "Ravi", null, "REF-5");
+    void panNotFoundIsDefinitiveWithoutFallback() {
+        on(VerifyEdgeHttpAdapter.PAN_PLUS, ok("{\"status\":\"NOT_FOUND\",\"message\":\"PAN not found\",\"data\":{}}"));
+        CheckResult r = adapter.verifyPan("ABCDE1234F", "Ravi", null, "REF-4");
         assertThat(r.status()).isEqualTo(VerificationStatus.NOT_FOUND);
-        assertThat(calls.get()).isEqualTo(1);
+        assertThat(calls(VerifyEdgeHttpAdapter.UTI_PAN)).isZero();
+    }
+
+    @Test
+    void invalidPanStatusIsInvalid() {
+        on(VerifyEdgeHttpAdapter.PAN_PLUS, ok("{\"status\":\"TXN\",\"data\":{\"name\":\"RAVI\",\"pan_status\":\"DEACTIVATED\"}}"));
+        CheckResult r = adapter.verifyPan("ABCDE1234F", "Ravi", null, "REF-5");
+        assertThat(r.status()).isEqualTo(VerificationStatus.INVALID);
+        assertThat(r.message()).contains("DEACTIVATED");
+    }
+
+    @Test
+    void bothPanServicesDownIsError() {
+        on(VerifyEdgeHttpAdapter.PAN_PLUS, new Answer(500, "{}"));
+        on(VerifyEdgeHttpAdapter.UTI_PAN, new Answer(502, "{}"));
+        CheckResult r = adapter.verifyPan("ABCDE1234F", "Ravi", null, "REF-6");
+        assertThat(r.status()).isEqualTo(VerificationStatus.ERROR); // KYC -> REVIEW (manual check)
+        assertThat(calls(VerifyEdgeHttpAdapter.UTI_PAN)).isEqualTo(3);
+    }
+
+    // ------------------------------------------------------------------ UPI
+
+    @Test
+    void upiNameFromFirstValidVpa() {
+        on(VerifyEdgeHttpAdapter.UPI_DIRECTORY, ok("""
+                {"status":"TXN","data":{"mobile":"9876543210","upi_list":["ravi@okold","ravi@ybl"]}}"""));
+        on(VerifyEdgeHttpAdapter.UPI_VERIFY,
+                ok("{\"status\":\"TXN\",\"data\":{\"vpa\":\"ravi@okold\",\"name\":null,\"is_valid\":false}}"),
+                ok("{\"status\":\"TXN\",\"transaction_id\":\"U-2\",\"data\":{\"vpa\":\"ravi@ybl\",\"name\":\"RAVI KUMAR\",\"is_valid\":true}}"));
+        CheckResult r = adapter.mobileToUpiName("9876543210", "Ravi", "REF-7");
+        assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(r.nameReturned()).isEqualTo("RAVI KUMAR");
+        assertThat(r.vendorRef()).isEqualTo("U-2");
+        assertThat(requests.get(0)).contains("\"mobile_number\":\"9876543210\"");
+        assertThat(requests.get(2)).contains("\"vpa\":\"ravi@ybl\"");
+    }
+
+    @Test
+    void noUpiForMobileIsNotFound() {
+        on(VerifyEdgeHttpAdapter.UPI_DIRECTORY, ok("{\"status\":\"TXN\",\"data\":{\"mobile\":\"9876543210\",\"upi_list\":[]}}"));
+        CheckResult r = adapter.mobileToUpiName("9876543210", "Ravi", "REF-8");
+        assertThat(r.status()).isEqualTo(VerificationStatus.NOT_FOUND);
+        assertThat(calls(VerifyEdgeHttpAdapter.UPI_VERIFY)).isZero();
+    }
+
+    @Test
+    void readTimeoutIsRetried() {
+        on(VerifyEdgeHttpAdapter.UPI_DIRECTORY, new Answer(0, "{}"),
+                ok("{\"status\":\"TXN\",\"data\":{\"upi_list\":[\"ravi@ybl\"]}}"));
+        on(VerifyEdgeHttpAdapter.UPI_VERIFY, ok("{\"status\":\"TXN\",\"data\":{\"name\":\"RAVI KUMAR\",\"is_valid\":true}}"));
+        CheckResult r = adapter.mobileToUpiName("9876543210", "Ravi", "REF-9");
+        assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(calls(VerifyEdgeHttpAdapter.UPI_DIRECTORY)).isEqualTo(2);
+    }
+
+    // ------------------------------------------------------------------ bank account / IFSC
+
+    @Test
+    void pennyDropReadsLiveResponseShape() {
+        on(VerifyEdgeHttpAdapter.BANK_ACCOUNT, ok("""
+                {"status":"TXN","verified":true,"code":200,"sub_code":"SUCCESS","transaction_id":"PD-1",
+                 "data":{"active":"yes","reason":"success","beneficiary_name":"TEST USER","beneficiary_ifsc":"INDB0001055"}}"""));
+        CheckResult r = adapter.verifyBankAccount("123456789012", "INDB0001055", "Test User", "REF-10");
+        assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(r.nameReturned()).isEqualTo("TEST USER");
+        assertThat(r.vendorRef()).isEqualTo("PD-1");
+        assertThat(requests.get(0)).contains("\"account_number\":\"123456789012\"").contains("\"ifsc\":\"INDB0001055\"");
+    }
+
+    @Test
+    void pennyDropReadsDocumentedShapeAndClosedAccountIsInvalid() {
+        on(VerifyEdgeHttpAdapter.BANK_ACCOUNT,
+                ok("{\"status\":\"TXN\",\"data\":{\"account_exists\":true,\"name_at_bank\":\"R KUMAR\",\"ifsc\":\"SBIN0001234\"}}"),
+                ok("{\"status\":\"TXN\",\"verified\":false,\"data\":{\"active\":\"no\",\"reason\":\"Account closed\"}}"));
+        CheckResult ok = adapter.verifyBankAccount("123456789012", "SBIN0001234", "Ravi", "REF-11");
+        assertThat(ok.status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(ok.nameReturned()).isEqualTo("R KUMAR");
+        CheckResult closed = adapter.verifyBankAccount("123456789012", "SBIN0001234", "Ravi", "REF-12");
+        assertThat(closed.status()).isEqualTo(VerificationStatus.INVALID);
+        assertThat(closed.message()).contains("Account closed");
+    }
+
+    @Test
+    void ifscLookupReturnsBankAndBranch() {
+        on(VerifyEdgeHttpAdapter.IFSC, ok("""
+                {"status":"TXN","verified":true,"data":{"ifsc":"INDB0006628","bank":"INDUSIND BANK","branch":"VIBHUTI KHAND"}}"""));
+        CheckResult r = adapter.lookupIfsc("INDB0006628", "REF-13");
+        assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(r.nameReturned()).isEqualTo("INDUSIND BANK - VIBHUTI KHAND");
+        assertThat(requests.get(0)).startsWith("/execute/ifsc-lookup ").contains("\"ifsc\":\"INDB0006628\"");
+    }
+
+    // ------------------------------------------------------------------ errors
+
+    @Test
+    void clientErrorsAreNotRetriedAndOurProblemsAreErrorNotInvalid() {
+        on(VerifyEdgeHttpAdapter.IFSC, new Answer(404, "{\"message\":\"IFSC not found\"}"));
+        assertThat(adapter.lookupIfsc("XXXX0000000", "R").status()).isEqualTo(VerificationStatus.NOT_FOUND);
+        assertThat(calls(VerifyEdgeHttpAdapter.IFSC)).isEqualTo(1);
+
+        on(VerifyEdgeHttpAdapter.BANK_ACCOUNT, new Answer(401, "{\"status\":\"ERR\",\"message\":\"Invalid credentials\"}"));
+        assertThat(adapter.verifyBankAccount("1", "SBIN0001234", "R", "R").status()).isEqualTo(VerificationStatus.ERROR);
+        assertThat(calls(VerifyEdgeHttpAdapter.BANK_ACCOUNT)).isEqualTo(1);
+
+        on(VerifyEdgeHttpAdapter.UPI_DIRECTORY, new Answer(400, "{\"status\":\"ERR\",\"message\":\"Insufficient balance\"}"));
+        assertThat(adapter.mobileToUpiName("9876543210", "R", "R").status()).isEqualTo(VerificationStatus.ERROR);
+
+        on(VerifyEdgeHttpAdapter.PAN_PLUS, new Answer(400, "{\"status\":\"ERR\",\"message\":\"Invalid PAN format\"}"));
+        assertThat(adapter.verifyPan("BAD", "R", null, "R").status()).isEqualTo(VerificationStatus.INVALID);
+        assertThat(calls(VerifyEdgeHttpAdapter.UTI_PAN)).isZero();
+    }
+
+    @Test
+    void busy429IsRetried() {
+        on(VerifyEdgeHttpAdapter.IFSC, new Answer(429, "{\"message\":\"request in progress\"}"),
+                ok("{\"status\":\"TXN\",\"data\":{\"bank\":\"SBI\",\"branch\":\"MAIN\"}}"));
+        CheckResult r = adapter.lookupIfsc("SBIN0001234", "REF-14");
+        assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(calls(VerifyEdgeHttpAdapter.IFSC)).isEqualTo(2);
     }
 
     @Test
     void loggedRequestIsMasked() {
-        responder.set(n -> 200);
-        body.set("{\"status\":\"VALID\",\"accountHolderName\":\"R KUMAR\"}");
-        adapter.verifyBankAccount("123456789012", "SBIN0001234", "Ravi", "REF-6");
+        on(VerifyEdgeHttpAdapter.BANK_ACCOUNT, ok("{\"status\":\"TXN\",\"data\":{\"account_exists\":true,\"name_at_bank\":\"R KUMAR\"}}"));
+        adapter.verifyBankAccount("123456789012", "SBIN0001234", "Ravi", "REF-15");
         ArgumentCaptor<String> req = ArgumentCaptor.forClass(String.class);
-        verify(callLog, atLeastOnce()).log(eq("VERIFYEDGE"), eq("/bank-account/verify"), eq("REF-6"), anyInt(),
-                req.capture(), any(), any(), any(), isNull(), anyLong());
+        verify(callLog, atLeastOnce()).log(eq("VERIFYEDGE"), eq(VerifyEdgeHttpAdapter.BANK_ACCOUNT), eq("REF-15"), anyInt(),
+                req.capture(), any(), any(), any(), any(), anyLong());
         assertThat(req.getValue()).doesNotContain("123456789012").contains("XXXXXXXX9012");
     }
 }

@@ -3,27 +3,43 @@
 Port: `platform.integration.api.IdentityVerificationPort` · Adapters: `VerifyEdgeHttpAdapter` (real),
 `MockVerifyEdgeAdapter` (default outside prod) · Selected by `VERIFY_EDGE_MODE` (`mock` | `http`).
 
-## ⚠ The HTTP contract below is ASSUMED — confirm with the Verify Edge team
+## HTTP contract (from https://verify.secureedge.in/docs, Dec 2026)
 
-The real Verify Edge API specification was not available when this adapter was written. Paths and
-field names are a reasonable guess. When the spec is confirmed, change **only** the paths and the
-`map(...)` method in `VerifyEdgeHttpAdapter`; retries, timeouts, masking, logging and the port stay.
-`VerifyEdgeHttpAdapterTest` (real local HTTP server) must keep passing.
+Base URL `https://verify.secureedge.in/api/v1/platform`. Every call is `POST` with JSON and the headers
+`client-id` and `x-api-key` (both from the Verify Edge dashboard -> Account -> API Keys). Env:
+`VERIFY_EDGE_MODE=http`, `VERIFY_EDGE_BASE_URL`, `VERIFY_EDGE_CLIENT_ID`, `VERIFY_EDGE_API_KEY`.
+The calling machine's public IP must be whitelisted in the dashboard (one IP per account).
 
-| Port method | Assumed request | Assumed response |
-|---|---|---|
-| `verifyPan` | `POST /pan/verify` `{pan, name, dob, referenceId}` | `{status, registeredName, txnId}` |
-| `mobileToUpiName` | `POST /upi/mobile-lookup` `{mobile, referenceId}` | `{status, upiName, txnId}` |
-| `verifyBankAccount` | `POST /bank-account/verify` `{accountNumber, ifsc, name, referenceId}` | `{status, accountHolderName, txnId}` |
-| `lookupIfsc` | `GET /ifsc/{ifsc}` | `{status, bank, branch}` |
+| Port method | Verify Edge API | Request | Used from the response |
+|---|---|---|---|
+| `verifyPan` | `/execute/pan-plus` | `{pan_number}` | `data.name`, `data.pan_status` |
+| `verifyPan` (fallback when PAN Plus is down) | `/execute/uti-pan-verification` | `{pan_number, cardName, dob}` | `data.pan_status`, `data.name_match`, `data.dob_match` |
+| `mobileToUpiName` | `/execute/contact-upi-directory`, then `/execute/upi-verification` per VPA (max 3) | `{mobile_number}`, `{vpa}` | `data.upi_list[]`, then `data.name`, `data.is_valid` |
+| `verifyBankAccount` | `/execute/bank-account-verification` (penny drop) | `{account_number, ifsc, name}` | `data.name_at_bank` or `data.beneficiary_name`; `data.account_exists` or `data.active` |
+| `lookupIfsc` | `/execute/ifsc-lookup` | `{ifsc}` | `data.bank`, `data.branch` |
 
-`status`: `VALID/ACTIVE/SUCCESS/VERIFIED` → VERIFIED · `NOT_FOUND/NO_RECORD` → NOT_FOUND ·
-`INVALID/INACTIVE/CLOSED` → INVALID · anything else → ERROR. Auth header `X-Api-Key`.
+Envelope: `status` `TXN` -> VERIFIED · `NOT_FOUND` (status or sub_code) -> NOT_FOUND · `ERR` -> ERROR.
+`transaction_id` is stored as the vendor reference.
+
+**PAN fallback.** PAN Plus returns the registered name. If PAN Plus is down (timeout, 5xx, 429 or `ERR`
+after the retries), the UTI API is called. UTI returns only match flags: a name match returns the
+applicant's own name (KYC scores 100), a mismatch returns no name (KYC scores 0 -> FAILED, overridable).
+NOT_FOUND or a rejected PAN from PAN Plus is final; the fallback is only for outages. A `pan_status`
+containing INVALID / DEACTIVATED / DELETED / FAKE -> INVALID.
+
+**HTTP errors.** 404 -> NOT_FOUND; 400 for bad input -> INVALID; 401/403 (our credentials), 429 (busy,
+retried) and "insufficient balance" -> ERROR, so the applicant goes to manual REVIEW instead of failing
+for our own problem.
+
+**Cost.** Each call is billed (e.g. penny drop about Rs 1.85, IFSC Rs 0.30). The UPI check costs one
+directory call plus one verification per VPA tried.
+
+Not wired yet (later tasks): DigiLocker E-Aadhaar (3 steps) and Bank Cheque OCR.
 
 ## Behaviour (implemented and tested)
 
-* Timeouts: connect 5 s, read 30 s. Retries: 2 extra attempts on network error / timeout / 5xx,
-  linear backoff. 4xx is a definitive answer (no retry): 404 → NOT_FOUND, other 4xx → INVALID.
+* Timeouts: connect 5 s, read 30 s. Retries: 2 extra attempts on network error / timeout / 5xx / 429,
+  linear backoff. Other 4xx are not retried (see HTTP errors above).
 * After the last failure → `ERROR`; the KYC module turns that into **REVIEW** (manual verification
   by an officer), as required by Blueprint §11 ("on failure create manual verification task").
 * Every attempt → `int_api_log` (masked request/response, HTTP status, latency, traceId, reference
