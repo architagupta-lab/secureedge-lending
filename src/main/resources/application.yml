@@ -44,7 +44,6 @@ spring:
     detection-strategy: explicitly-annotated
     events:
       republish-outstanding-events-on-restart: true
-
 server:
   port: ${SERVER_PORT:8080}
   forward-headers-strategy: framework   # trust X-Forwarded-* from the Nginx reverse proxy
