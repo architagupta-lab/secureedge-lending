@@ -199,6 +199,7 @@ class VerifyEdgeHttpAdapterTest {
 
     // ------------------------------------------------------------------ UPI
 
+
     @Test
     void upiNameFromFirstValidVpa() {
         on(VerifyEdgeHttpAdapter.UPI_DIRECTORY, ok("""
