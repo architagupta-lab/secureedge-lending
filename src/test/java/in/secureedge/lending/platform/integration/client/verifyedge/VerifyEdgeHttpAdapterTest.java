@@ -145,6 +145,7 @@ class VerifyEdgeHttpAdapterTest {
         assertThat(partial.toCheckResult().status()).isEqualTo(VerificationStatus.ERROR);
     }
 
+
     @Test
     void panPlusDownFallsBackToUti() {
         on(VerifyEdgeHttpAdapter.PAN_PLUS, new Answer(502, "{\"status\":\"ERR\",\"message\":\"upstream\"}"));
