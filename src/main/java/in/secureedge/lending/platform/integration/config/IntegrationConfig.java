@@ -4,6 +4,6 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@EnableConfigurationProperties({VerifyEdgeProperties.class, ClamAvProperties.class, StorageProperties.class})
+@EnableConfigurationProperties({VerifyEdgeProperties.class, SmsProperties.class, ClamAvProperties.class, StorageProperties.class})
 class IntegrationConfig {
 }

@@ -40,6 +40,11 @@ class CreditController {
     record ApplicantRequest(@NotNull Long applicantId) {
     }
 
+    record DeclaredObligationRequest(@NotNull Long applicantId, @NotBlank @Size(max = 100) String lender,
+            @NotBlank @Size(max = 40) String loanType, @NotNull @jakarta.validation.constraints.Positive BigDecimal emi,
+            @jakarta.validation.constraints.PositiveOrZero BigDecimal outstanding, @Size(max = 300) String remarks) {
+    }
+
     record ObligationRequest(boolean considered, @Size(max = 300) String reason) {
     }
 
@@ -77,6 +82,15 @@ class CreditController {
     ApiResponse<CreditViews.Summary> pull(@PathVariable Long id, @Valid @RequestBody ApplicantRequest r) {
         var user = CurrentUser.required();
         credit.pullBureau(id, r.applicantId(), user);
+        return ApiResponse.ok(credit.summary(id, user));
+    }
+
+    @Operation(summary = "Add an EMI the customer declares that the bureau does not show (counted in FOIR)")
+    @PostMapping("/credit/obligations")
+    @PreAuthorize("hasAuthority('LOS_CREDIT:BUREAU')")
+    ApiResponse<CreditViews.Summary> declare(@PathVariable Long id, @Valid @RequestBody DeclaredObligationRequest r) {
+        var user = CurrentUser.required();
+        credit.declareObligation(id, r.applicantId(), r.lender(), r.loanType(), r.emi(), r.outstanding(), r.remarks(), user);
         return ApiResponse.ok(credit.summary(id, user));
     }
 

@@ -80,7 +80,7 @@ to quote to support.
 | KYC-115 | 422 | CKYC record not downloaded yet |
 | KYC-116 | 422 | Customer has no PAN - CKYC cannot be searched |
 | KYC-117 | 422 | CHEQUE_OCR needs the cheque image: use /kyc/cheque-ocr |
-| KYC-118 | 422 | Cheque file missing, empty, over 5 MB, or not a JPEG / PNG / PDF |
+| KYC-118 | 422 | Cheque file missing, empty, over 5 MB, or not a JPEG / PNG / WEBP photo (PDF is not accepted) |
 | KYC-106 | 422 | Account number / IFSC missing for PENNY_DROP / IFSC |
 | KYC-404 | 404 | Verification not found |
 | DOC-101 | 422 | Only PDF, JPG, PNG accepted (checked from file content, not the name) |
@@ -104,6 +104,8 @@ to quote to support.
 | CRD-105 | 422 | Run eligibility and scorecard before sending on |
 | CRD-106 | 422 | Inputs changed after the last assessment — run it again |
 | CRD-107 | 422 | Applicant is not on this application |
+| CRD-108 | 422 | Declared obligation: EMI must be more than zero, outstanding not negative |
+| CRD-109 | 422 | Customer withdrew the credit-report consent (privacy register): record a new consent first |
 | CRD-404 | 404 | Obligation not found |
 | RUL-101 | 422 | Deviation rule needs a level 1–3 |
 | RUL-102 | 422 | Hard-reject rule needs a rejection reason code |
@@ -311,6 +313,7 @@ to quote to support.
 | CFG-404 | 404 | Config change request not found |
 | PCH-101..106 | 422 | Product charge admin: code, calcType, value, amount limits, changed since request, deactivate non-active |
 | CHK-101..105 | 422 | Document checklist admin: applicant role, document type, mandatory / sort order, changed since request, deactivate non-active |
+| CHK-106 | 422 | Document checklist admin: unknown or inactive employment type |
 | SCD-101..106 | 422 | Scorecard definition: code, parameters, weights (sum 100), bands, band coverage, grades |
 | SCD-107 | 422 | Cannot deactivate the only active default scorecard |
 | SCD-108 | 422 | New version must start today or later and after the latest version |
@@ -325,3 +328,22 @@ to quote to support.
 | RGR-103 | 422 | Regulatory return is switched off |
 | RGR-404 | 404 | Unknown regulatory return |
 | RCM-101 | 422 | Backdated recompute: fromDate must be before the business date |
+
+## Privacy (DPDP)
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| PRV-101 | 422 | Privacy notice: effective date in the past, or Hindi title / text given without the other |
+| PRV-102 | 422 | Unknown consent purpose |
+| PRV-103 | 422 | Mode must be OTP, SIGNED_FORM or DIGITAL |
+| PRV-104 | 422 | Consent already withdrawn, not withdrawable (needed for the loan), or no reason given |
+| PRV-105 | 422 | Give the privacy notice (record the acknowledgement) before taking a consent |
+| PRV-106 | 422 | Data request: unknown type / channel / decision, or reply under 10 characters |
+| PRV-107 | 422 | Data request closed, not an access request, or data summary missing |
+| PRV-108 | 422 | Part of the data summary could not be prepared |
+| PRV-109 | 422 | The officer who logged the request cannot close it (maker-checker) |
+| PRV-110 | 422 | Erasure refused: the data must still be kept (law / open business) - the message gives the date |
+| PRV-111 | 403 | Completing an erasure request needs `PRIVACY:ERASE` |
+| PRV-120 | 422 | Breach: unknown nature, or discovered in the future |
+| PRV-121 | 422 | Breach: closed, already intimated, impact / measures missing for the report, or not reported before closing |
+| PRV-404 | 404 | Notice, consent, request or breach not found |

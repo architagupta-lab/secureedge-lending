@@ -155,7 +155,20 @@ secureedge:
     bureau:
       mode: ${BUREAU_MODE:mock}
     sms:
+      # mock = nothing sent (last SMS per mobile at GET /api/v1/dev/sms/last); http = real SMS via msg24x7 (billed)
       mode: ${SMS_MODE:mock}
+      base-url: ${SMS_BASE_URL:https://control.msg24x7.com}
+      # Client Id + API Key from the msg24x7 Developer API page (never commit them)
+      client-id: ${SMS_CLIENT_ID:}
+      api-key: ${SMS_API_KEY:}
+      sender-id: ${SMS_SENDER_ID:SECFTD}          # DLT header
+      entity-id: ${SMS_ENTITY_ID:}                # DLT Principal Entity Id (PE ID)
+      connect-timeout: 5s
+      read-timeout: 15s
+      # delivery reports are polled for 48 h after sending; credits checked hourly, ops e-mail below the threshold
+      delivery-cron: "0 */30 * * * *"
+      balance-cron: "0 5 * * * *"
+      low-balance-alert: ${SMS_LOW_BALANCE_ALERT:1000}
     esign:
       mode: ${ESIGN_MODE:mock}
       callback-secret: ${ESIGN_CALLBACK_SECRET:dev-esign-callback-secret}
@@ -188,9 +201,31 @@ secureedge:
       port: ${CLAMAV_PORT:3310}
       timeout: 30s
     storage:
+      # filesystem = encrypted files under directory; s3 = an S3 / S3-compatible bucket (docs/integrations/S3_STORAGE.md)
+      mode: ${DOCUMENT_STORAGE_MODE:filesystem}
       directory: ${DOCUMENT_STORAGE_DIR:./data/documents}
+      s3:
+        bucket: ${S3_BUCKET:}
+        region: ${S3_REGION:ap-south-1}
+        endpoint: ${S3_ENDPOINT:}                 # empty for AWS; the URL of an S3-compatible store
+        access-key: ${S3_ACCESS_KEY:}             # empty = IAM role / default AWS credentials
+        secret-key: ${S3_SECRET_KEY:}
+        prefix: ${S3_PREFIX:documents/}
+        path-style: ${S3_PATH_STYLE:false}        # true for most S3-compatible stores
+        fallback-to-directory: ${S3_FALLBACK_TO_DIRECTORY:false}   # true while existing files are being copied
   documents:
     max-size-bytes: 10485760
+  privacy:
+    request-due-days: ${PRIVACY_REQUEST_DUE_DAYS:30}      # DPDP data requests: reply due within (confirm with compliance)
+    require-notice-before-consent: true
+    log-retention-days: 365                                # at least one year (DPDP Rules); lower values stop the start
+    retention:
+      enabled: ${PRIVACY_RETENTION_ENABLED:true}
+      cron: "0 30 2 * * *"
+      # keep personal data this long after the end (confirm with compliance): rejected / cancelled / expired applications,
+      # and closed loans (from the closure date)
+      unsuccessful-application-days: ${RETENTION_UNSUCCESSFUL_DAYS:1825}
+      closed-loan-days: ${RETENTION_CLOSED_LOAN_DAYS:2920}
   bank:
     # Printed on KFS / letters. Set the bank's real values per environment.
     name: ${BANK_NAME:SecureEdge Demo Bank}

@@ -90,7 +90,7 @@ class MockVerifyEdgeAdapter implements IdentityVerificationPort {
         String name = nameHint == null ? "UNKNOWN" : nameHint.trim().toUpperCase(Locale.ROOT);
         name = marker(text, "NAME=([A-Za-z ]+)", name).trim().toUpperCase(Locale.ROOT);
         String request = "{\"image\":\"<" + image.length + " bytes>\",\"contentType\":\"" + contentType + "\"}";
-        String endpoint = "cheque/ocr";
+        String endpoint = "/execute/document-ocr/cheque";
         switch (last4(account)) {
             case "0000" -> {
                 Long id = log.log(SYSTEM, endpoint, ref, 1, request, "{\"status\":\"NOT_FOUND\"}", 200, "NOT_FOUND",

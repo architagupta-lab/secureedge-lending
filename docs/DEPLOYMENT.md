@@ -125,6 +125,8 @@ Backups are `pg_dump -Fc` with SHA-256 checksum, 14-day retention, optional GPG 
 (`BACKUP_GPG_RECIPIENT`). **Copy them off the server** (bank backup system / object storage) and
 **test a restore monthly** on a UAT server. RBI/bank retention for financial and audit data is 8–10
 years (Blueprint 12.2) — keep long-term copies in the bank's archive, not on this server.
+With `DOCUMENT_STORAGE_MODE=s3` the documents are in the bucket, not the documents volume: their backup is bucket
+versioning (docs/integrations/S3_STORAGE.md); restore database and bucket to the same point in time.
 
 ### Antivirus (ClamAV)
 

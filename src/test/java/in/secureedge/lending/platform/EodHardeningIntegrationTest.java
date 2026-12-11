@@ -199,8 +199,8 @@ class EodHardeningIntegrationTest extends PostgresIntegrationTest {
         assertThat(jdbc.queryForObject("""
                 select status from com_message where loan_account_id = ? and template_code = 'EMI_REMINDER' and channel = 'SMS'""",
                 String.class, loanId)).isEqualTo("SENT");
-        assertThat(sms.lastMessage("9812340000")).contains(loanNo).contains("is due on " + firstDue);
-        assertThat(jdbc.queryForObject("select count(*) from com_message where loan_account_id = ? and content_masked like '%9812340000%'",
+        assertThat(sms.lastMessage("9812340007")).contains(loanNo).contains("is due on " + firstDue);
+        assertThat(jdbc.queryForObject("select count(*) from com_message where loan_account_id = ? and content_masked like '%9812340007%'",
                 Long.class, loanId)).as("mobile never stored in clear").isZero();
 
         // ---- first overdue day: missed-EMI SMS once, carrying the grievance officer
@@ -208,7 +208,7 @@ class EodHardeningIntegrationTest extends PostgresIntegrationTest {
             assertThat(eod.run("t").status()).isEqualTo("COMPLETED");
         }
         communication.dispatchDue();
-        assertThat(sms.lastMessage("9812340000")).contains("was not received").contains(loanNo).contains("Grievance");
+        assertThat(sms.lastMessage("9812340007")).contains("was not received").contains(loanNo).contains("Grievance");
         assertThat(jdbc.queryForObject("select count(*) from com_message where loan_account_id = ? and template_code = 'EMI_MISSED'",
                 Long.class, loanId)).isEqualTo(1L);
     }

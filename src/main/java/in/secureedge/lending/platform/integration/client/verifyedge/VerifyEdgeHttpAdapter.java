@@ -14,15 +14,19 @@ import in.secureedge.lending.platform.integration.client.PayloadMasker;
 import java.net.http.HttpClient;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
@@ -40,8 +44,7 @@ import org.springframework.web.client.RestClient;
  *       (VPA -> name), first valid one wins.</li>
  *   <li>Bank account: {@code bank-account-verification} (penny drop).</li>
  *   <li>IFSC: {@code ifsc-lookup}.</li>
- *   <li>Cheque OCR: {@code bank-cheque-ocr} - API name and fields ASSUMED until Verify Edge publishes it (see
- *       {@link #ocrCheque}); the cheque image is never written to int_api_log.</li>
+ *   <li>Cheque OCR: {@code document-ocr/cheque} (multipart upload, JPEG / PNG / WEBP up to 5 MB).</li>
  * </ul>
  *
  * <p>Retries on network errors, timeouts, 5xx and 429 (default 2 extra attempts, linear backoff). A 404 is
@@ -59,8 +62,11 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
     static final String UPI_VERIFY = "/execute/upi-verification";
     static final String BANK_ACCOUNT = "/execute/bank-account-verification";
     static final String IFSC = "/execute/ifsc-lookup";
-    /** ASSUMED: docs/integrations/VERIFY_EDGE.md lists "Bank Cheque OCR" as not wired yet. Confirm with Verify Edge. */
-    static final String CHEQUE_OCR = "/execute/bank-cheque-ocr";
+    static final String CHEQUE_OCR = "/execute/document-ocr/cheque";
+
+    /** Image types and size Verify Edge accepts for cheque OCR. */
+    static final List<String> OCR_TYPES = List.of("image/jpeg", "image/jpg", "image/png", "image/webp");
+    static final int OCR_MAX_BYTES = 5 * 1024 * 1024;
 
     /** At most this many VPAs of one mobile are checked for a name (each check is billed). */
     static final int MAX_VPAS = 3;
@@ -239,49 +245,60 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
     // ------------------------------------------------------------------ cheque OCR
 
     /**
-     * Cheque OCR (task 41). The request / response field names are ASSUMED (Verify Edge has not published this API
-     * yet): confirm them with the Verify Edge team and adjust only this method and {@link #CHEQUE_OCR}. Both the
-     * documented envelope ({@code {"status":"TXN","data":{...}}}) and a flat reply are read, in snake_case or
-     * camelCase. The image goes to the vendor base64-encoded; the API log records only its size.
+     * Reads the cheque with Verify Edge. The image is uploaded as {@code cheque_image} and never written to
+     * int_api_log (only its size). PDFs and files over 5 MB are not sent (the vendor rejects them, and each call
+     * is billed): the result is ERROR so the officer enters the bank details by hand.
      */
     @Override
     public ChequeOcrResult ocrCheque(byte[] image, String contentType, String nameHint, String ref) {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("image", java.util.Base64.getEncoder().encodeToString(image));
-        body.put("content_type", contentType);
-        String logged = "{\"image\":\"<" + image.length + " bytes>\",\"content_type\":\"" + contentType + "\"}";
-        Reply r = call(CHEQUE_OCR, body, logged, ref);
+        String type = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT);
+        if (!OCR_TYPES.contains(type) || image.length > OCR_MAX_BYTES) {
+            return new ChequeOcrResult(VerificationStatus.ERROR, null, null, null, null, null, null,
+                    "Cheque OCR needs a JPG, PNG or WEBP image up to 5 MB: enter the bank details by hand");
+        }
+        String fileName = "cheque." + type.substring(type.indexOf('/') + 1);
+        MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+        form.add("cheque_image", new ByteArrayResource(image) {
+            @Override
+            public String getFilename() {
+                return fileName;
+            }
+        });
+        String logged = "{\"cheque_image\":\"<" + image.length + " bytes>\",\"contentType\":\"" + type + "\"}";
+        Reply r = call(CHEQUE_OCR, form, MediaType.MULTIPART_FORM_DATA, logged, ref);
         if (r.status() != VerificationStatus.VERIFIED) {
             return new ChequeOcrResult(r.status(), null, null, null, null, r.vendorRef(), r.logId(), r.message());
         }
-        JsonNode d = r.root().has("data") ? r.data() : r.root();
+        JsonNode d = r.data();
         String ifsc = first(d, "ifsc", "ifsc_code");
-        return new ChequeOcrResult(VerificationStatus.VERIFIED, first(d, "account_number", "accountNumber"),
-                ifsc == null ? null : ifsc.trim().toUpperCase(Locale.ROOT),
-                first(d, "account_holder_name", "accountHolderName", "name"), first(d, "cheque_number", "chequeNumber"),
-                r.vendorRef(), r.logId(), null);
+        return new ChequeOcrResult(VerificationStatus.VERIFIED, digits(first(d, "account_number")),
+                ifsc == null ? null : ifsc.trim().toUpperCase(Locale.ROOT), first(d, "payee_name", "account_holder"),
+                first(d, "cheque_number"), r.vendorRef(), r.logId(), null);
     }
 
-    /** The first of these fields that has a value. */
+    /** First non-blank text among the fields (the docs and live responses name some fields differently). */
     private static String first(JsonNode n, String... fields) {
         for (String f : fields) {
             String v = text(n, f);
             if (v != null && !v.isBlank()) {
-                return v;
+                return v.trim();
             }
         }
         return null;
+    }
+
+    private static String digits(String v) {
+        return v == null ? null : v.replaceAll("[^0-9]", "");
     }
 
     // ------------------------------------------------------------------ transport
 
     /** One API call with retries; the reply carries the mapped status, the parsed body and the log row. */
     private Reply call(String path, Object body, String ref) {
-        return call(path, body, PayloadMasker.mask(write(body)), ref);
+        return call(path, body, MediaType.APPLICATION_JSON, PayloadMasker.mask(write(body)), ref);
     }
 
-    /** Same, with the request as it may be logged (already masked / without large payloads). */
-    private Reply call(String path, Object body, String maskedRequest, String ref) {
+    private Reply call(String path, Object body, MediaType type, String maskedRequest, String ref) {
         int attempts = props.retries() + 1;
         Reply last = null;
         // One breaker per API: when PAN Plus is down the PAN check falls back to UTI at once instead of waiting for time-outs.
@@ -296,7 +313,7 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
             }
             boolean reported = false;
             try {
-                String raw = client.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body)
+                String raw = client.post().uri(path).contentType(type).body(body)
                         .retrieve().body(String.class);
                 guard.success(breaker, System.nanoTime() - start);
                 reported = true;
@@ -434,8 +451,7 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
         }
 
         String vendorRef() {
-            String ref = text(root, "transaction_id");
-            return ref != null ? ref : text(root, "txnId");
+            return text(root, "transaction_id");
         }
 
         CheckResult result(String name, String note) {

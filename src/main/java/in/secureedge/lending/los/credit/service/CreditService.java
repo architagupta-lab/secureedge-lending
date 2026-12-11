@@ -95,6 +95,7 @@ public class CreditService implements in.secureedge.lending.los.credit.api.Credi
     private final in.secureedge.lending.los.kyc.api.KycApi kyc;
     private final CreditProperties props;
     private final ObjectMapper json;
+    private final in.secureedge.lending.platform.privacy.api.PrivacyApi privacy;
 
     /** Parsed report kept in los_bureau_report.summary. */
     public record BureauSummary(List<Account> accounts, int enquiries6m, int maxDpd12m, BigDecimal activeEmiTotal,
@@ -107,11 +108,13 @@ public class CreditService implements in.secureedge.lending.los.credit.api.Credi
     public void recordConsent(Long appId, Long applicantId, String mode, String reference, UserContext user) {
         ApplicationSummaryDto app = applications.getVisible(appId, user);
         require(CAPTURE_STAGES.contains(app.status()), "CRD-100", "Consent cannot be recorded at stage " + app.status());
-        income(appId, applicantId);
+        ApplicantIncome a = income(appId, applicantId);
         Consent c = consents.save(new Consent(appId, applicantId, BUREAU_PULL, mode, reference, user.userId(),
                 Instant.now()));
         audit.record(AUDIT, c.getId(), "CONSENT_BUREAU_PULL", null,
                 Map.of("applicationId", appId, "applicantId", applicantId, "mode", mode));
+        // DPDP consent register (one place for every consent, with withdrawal)
+        privacy.recordConsent(a.customerId(), BUREAU_PULL, mode, reference, appId, "LOS", user.userId());
     }
 
     /**
@@ -124,6 +127,8 @@ public class CreditService implements in.secureedge.lending.los.credit.api.Credi
         ApplicantIncome a = income(appId, applicantId);
         require(consents.existsByApplicationIdAndApplicantIdAndPurpose(appId, applicantId, BUREAU_PULL), "CRD-101",
                 "Record the customer's consent before pulling the bureau report");
+        require(!privacy.isWithdrawn(a.customerId(), BUREAU_PULL), "CRD-109",
+                "The customer withdrew consent for the credit report: record a new consent before pulling it");
         LocalDate today = businessDate.today();
 
         Optional<BureauReportRecord> reusable = reports.findReusable(a.customerId(), today);
@@ -164,6 +169,35 @@ public class CreditService implements in.secureedge.lending.los.credit.api.Credi
         v.put("score", saved.getScore());
         v.put("reusedFromId", saved.getReusedFromId());
         audit.record(AUDIT, saved.getId(), "BUREAU_PULL", null, v);
+    }
+
+    /**
+     * An EMI the customer pays that the bureau does not show (informal / co-operative / employer loan, a loan too new for
+     * the bureau). Counted in FOIR like a bureau EMI; it survives a bureau re-pull, can be excluded with a reason like any
+     * other, and is never deleted (audit). Changes the inputs, so the assessment must be run again.
+     */
+    @Transactional
+    public Long declareObligation(Long appId, Long applicantId, String lender, String loanType, BigDecimal emi,
+            BigDecimal outstanding, String remarks, UserContext user) {
+        stage(appId, user);
+        income(appId, applicantId);
+        if (emi == null || emi.signum() <= 0) {
+            throw new BusinessException("CRD-108", "The EMI must be more than zero");
+        }
+        require(outstanding == null || outstanding.signum() >= 0, "CRD-108", "The outstanding amount cannot be negative");
+        ExistingObligation o = obligations.save(new ExistingObligation(appId, applicantId, null, lender.trim(),
+                loanType.trim(), emi.setScale(2, java.math.RoundingMode.HALF_UP),
+                (outstanding == null ? BigDecimal.ZERO : outstanding).setScale(2, java.math.RoundingMode.HALF_UP), "DECLARED"));
+        Map<String, Object> v = new LinkedHashMap<>();
+        v.put("applicationId", appId);
+        v.put("applicantId", applicantId);
+        v.put("lender", o.getLender());
+        v.put("loanType", o.getLoanType());
+        v.put("emi", o.getEmi());
+        v.put("outstanding", o.getOutstanding());
+        v.put("remarks", remarks == null ? "" : remarks.trim());
+        audit.record(AUDIT, o.getId(), "OBLIGATION_DECLARE", null, v);
+        return o.getId();
     }
 
     @Transactional

@@ -29,6 +29,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import in.secureedge.lending.los.application.api.ApplicantIncome;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -113,7 +114,9 @@ public class LosDocumentService {
     private LosDocumentViews.Summary summarize(ApplicationSummaryDto app, UserContext user) {
         Map<String, String> labels = masters.list("DOCUMENT_TYPE").stream()
                 .collect(Collectors.toMap(MasterItemDto::code, MasterItemDto::label));
-        Map<String, Map<String, ChecklistItem>> rules = rulesByRole(app.productCode());
+        List<ChecklistItem> applicable = checklist.findApplicable(app.productCode());
+        Map<Long, String> employment = applications.incomes(app.id()).stream().filter(i -> i.employmentType() != null)
+                .collect(Collectors.toMap(ApplicantIncome::applicantId, ApplicantIncome::employmentType, (x, y) -> x));
         List<DocumentDto> all = documents.list(OWNER, app.id());
         Map<Long, String> names = users.displayNames(all.stream()
                 .flatMap(d -> Stream.of(d.uploadedBy(), d.reviewedBy())).filter(Objects::nonNull)
@@ -124,7 +127,7 @@ public class LosDocumentService {
         boolean allOk = true;
         List<ApplicantDocs> out = new ArrayList<>();
         for (ApplicantRef a : applications.applicants(app.id())) {
-            Map<String, ChecklistItem> roleRules = rules.getOrDefault(a.role(), Map.of());
+            Map<String, ChecklistItem> roleRules = rulesFor(applicable, a.role(), employment.get(a.applicantId()));
             Map<String, List<DocumentDto>> byType = all.stream().filter(d -> a.applicantId().equals(d.partyId()))
                     .collect(Collectors.groupingBy(DocumentDto::docType, LinkedHashMap::new, Collectors.toList()));
             List<Item> items = new ArrayList<>();
@@ -164,14 +167,15 @@ public class LosDocumentService {
         return new Item(type, labels.getOrDefault(type, type), mandatory, inChecklist, state, views);
     }
 
-    /** role -> (docType -> rule); product rows override defaults for the same role + type. */
-    private Map<String, Map<String, ChecklistItem>> rulesByRole(String productCode) {
-        Map<String, Map<String, ChecklistItem>> out = new LinkedHashMap<>();
-        List<ChecklistItem> applicable = checklist.findApplicable(productCode);
-        Stream.concat(applicable.stream().filter(c -> c.getProductCode() == null),
-                        applicable.stream().filter(c -> c.getProductCode() != null))
-                .forEach(c -> out.computeIfAbsent(c.getApplicantRole(), k -> new LinkedHashMap<>())
-                        .put(c.getDocType(), c));
+    /**
+     * docType -> rule for one applicant (role + employment type). For the same document the most specific row wins:
+     * product + employment type, then product, then default + employment type, then default.
+     */
+    private static Map<String, ChecklistItem> rulesFor(List<ChecklistItem> applicable, String role, String employmentType) {
+        Map<String, ChecklistItem> out = new LinkedHashMap<>();
+        applicable.stream().filter(c -> role.equals(c.getApplicantRole()) && c.appliesTo(employmentType))
+                .sorted(java.util.Comparator.comparingInt(ChecklistItem::specificity))
+                .forEach(c -> out.put(c.getDocType(), c));
         return out;
     }
 

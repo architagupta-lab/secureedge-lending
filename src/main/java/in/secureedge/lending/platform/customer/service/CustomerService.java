@@ -23,6 +23,7 @@ public class CustomerService implements CustomerApi {
     private final CustomerRepository customers;
     private final PiiCrypto crypto;
     private final CustomerAddressService addressService;
+    private final in.secureedge.lending.platform.customer.repository.CustomerAddressRepository addressRepository;
     private final in.secureedge.lending.platform.audit.api.AuditApi audit;
 
     @Override
@@ -57,6 +58,26 @@ public class CustomerService implements CustomerApi {
     public Optional<CustomerVerificationData> findForVerification(Long id) {
         return customers.findById(id)
                 .map(c -> new CustomerVerificationData(c.getId(), c.getName(), c.getDob(), c.getPan(), c.getMobile()));
+    }
+
+    @Override
+    @Transactional
+    public boolean erase(Long customerId) {
+        var c = customers.findById(customerId);
+        if (c.isEmpty()) {
+            return false;
+        }
+        c.get().erase();
+        addressRepository.findByCustomerIdOrderByTypeAsc(customerId).forEach(in.secureedge.lending.platform.customer.model.CustomerAddress::erase);
+        audit.record("CUSTOMER", customerId, "ERASE", null, java.util.Map.of("cifNo", c.get().getCifNo()));
+        return true;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean isErased(Long customerId) {
+        return customers.findById(customerId).map(c -> in.secureedge.lending.platform.customer.model.Customer.ERASED
+                .equals(c.getName()) && c.getPanHash() == null).orElse(false);
     }
 
     @Override

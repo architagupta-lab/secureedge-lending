@@ -17,6 +17,7 @@ The calling machine's public IP must be whitelisted in the dashboard (one IP per
 | `mobileToUpiName` | `/execute/contact-upi-directory`, then `/execute/upi-verification` per VPA (max 3) | `{mobile_number}`, `{vpa}` | `data.upi_list[]`, then `data.name`, `data.is_valid` |
 | `verifyBankAccount` | `/execute/bank-account-verification` (penny drop) | `{account_number, ifsc, name}` | `data.name_at_bank` or `data.beneficiary_name`; `data.account_exists` or `data.active` |
 | `lookupIfsc` | `/execute/ifsc-lookup` | `{ifsc}` | `data.bank`, `data.branch` |
+| `ocrCheque` | `/execute/document-ocr/cheque` | multipart, field `cheque_image` (JPEG / JPG / PNG / WEBP, max 5 MB) | `data.account_number`, `data.ifsc` or `data.ifsc_code`, `data.payee_name` or `data.account_holder`, `data.cheque_number` |
 
 Envelope: `status` `TXN` -> VERIFIED · `NOT_FOUND` (status or sub_code) -> NOT_FOUND · `ERR` -> ERROR.
 `transaction_id` is stored as the vendor reference.
@@ -34,7 +35,15 @@ for our own problem.
 **Cost.** Each call is billed (e.g. penny drop about Rs 1.85, IFSC Rs 0.30). The UPI check costs one
 directory call plus one verification per VPA tried.
 
-Not wired yet (later tasks): DigiLocker E-Aadhaar (3 steps) and Bank Cheque OCR.
+**Cheque OCR.** `POST /api/v1/los/applications/{id}/kyc/cheque-ocr` (multipart: `applicantId`, `file`). The photo is
+checked before any call: JPEG / PNG / WEBP up to 5 MB, a PDF is refused (KYC-118) because the vendor rejects it and
+every call is billed. The image goes to Verify Edge and is neither stored nor logged (`int_api_log` keeps only its
+size). The account number (encrypted) and IFSC read are kept on the check; the holder name is scored against the
+applicant. A read without a valid account number (9-18 digits) or IFSC is not a pass: the check goes to REVIEW and
+the officer enters the bank details by hand (then penny drop). The response is read in both shapes seen so far
+(documented: `ifsc`, `payee_name`; live sample: `ifsc_code`, `account_holder`).
+
+Not wired yet: DigiLocker E-Aadhaar (3 steps).
 
 ## Behaviour (implemented and tested)
 

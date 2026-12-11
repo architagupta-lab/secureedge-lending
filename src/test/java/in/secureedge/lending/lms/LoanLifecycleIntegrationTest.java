@@ -97,7 +97,7 @@ class LoanLifecycleIntegrationTest extends PostgresIntegrationTest {
         assertThat(loan.at("/data/disbursals/0/utr").asText()).startsWith("CBS");
         mvc.perform(get("/api/v1/los/applications/" + appId).header("Authorization", j.maker))
                 .andExpect(jsonPath("$.data.status").value("DISBURSED"));
-        assertThat(sms.lastMessage("9812340000")).contains("disbursed").contains("294690.00");
+        assertThat(sms.lastMessage("9812340007")).contains("disbursed").contains("294690.00");
 
         // schedule = golden-tested calculator for the actual disbursal date
         LocalDate disbursedOn = LocalDate.parse(loan.at("/data/disbursals/0/value_date").asText());
@@ -200,7 +200,7 @@ class LoanLifecycleIntegrationTest extends PostgresIntegrationTest {
         }
         mvc.perform(post(base + "/kfs/shown").header("Authorization", j.maker));
         mvc.perform(post(base + "/kfs/otp").header("Authorization", j.maker));
-        Matcher m = Pattern.compile("is (\\d{6})").matcher(sms.lastMessage("9812340000"));
+        Matcher m = Pattern.compile("is (\\d{6})").matcher(sms.lastMessage("9812340007"));
         assertThat(m.find()).isTrue();
         mvc.perform(post(base + "/kfs/accept").header("Authorization", j.maker).contentType(JSON)
                 .content("{\"otp\":\"" + m.group(1) + "\"}")).andExpect(status().isOk());

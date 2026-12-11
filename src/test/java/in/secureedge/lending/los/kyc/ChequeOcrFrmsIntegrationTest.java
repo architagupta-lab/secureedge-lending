@@ -47,7 +47,7 @@ class ChequeOcrFrmsIntegrationTest extends PostgresIntegrationTest {
                 c.at("/latest/verificationId").asLong())).isNotEqualTo("50100099995678").isNotBlank();
         assertThat(jdbc.queryForObject("select count(*) from int_api_log where request::text like '%50100099995678%' "
                 + "or response::text like '%50100099995678%'", Long.class)).isZero();
-        assertThat(jdbc.queryForObject("select count(*) from int_api_log where endpoint = 'cheque/ocr' and reference_id like ?",
+        assertThat(jdbc.queryForObject("select count(*) from int_api_log where endpoint = '/execute/document-ocr/cheque' and reference_id like ?",
                 Long.class, "%/" + applicant + "/CHEQUE_OCR")).isEqualTo(1L);
 
         // partial name -> REVIEW; different person -> FAILED (overridable); not readable -> FAILED (not overridable); outage -> REVIEW
@@ -70,6 +70,14 @@ class ChequeOcrFrmsIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("KYC-118"));
         send(id, maker, applicant, new MockMultipartFile("file", "x.jpg", "image/jpeg", new byte[0]))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("KYC-118"));
+        // a PDF is refused before the (billed) vendor call: Verify Edge reads photos only
+        send(id, maker, applicant, new MockMultipartFile("file", "c.pdf", "application/pdf",
+                "%PDF-1.7 ACCT=50100099995678".getBytes(StandardCharsets.ISO_8859_1)))
+                .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("KYC-118"))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("not a PDF")));
+        // WEBP is accepted
+        assertThat(state(upload(id, maker, applicant, webp("ACCT=50100099995678 IFSC=SBIN0001234")), "CHEQUE_OCR"))
+                .isEqualTo("PASSED");
         mvc.perform(post(kyc(id) + "/CHEQUE_OCR").header("Authorization", maker).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"applicantId\":" + applicant + "}"))
                 .andExpect(status().isUnprocessableEntity()).andExpect(jsonPath("$.code").value("KYC-117"));
@@ -140,6 +148,15 @@ class ChequeOcrFrmsIntegrationTest extends PostgresIntegrationTest {
     private static byte[] jpeg(String markers) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         out.writeBytes(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0});
+        out.writeBytes(markers.getBytes(StandardCharsets.ISO_8859_1));
+        return out.toByteArray();
+    }
+
+    private static byte[] webp(String markers) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.writeBytes("RIFF".getBytes(StandardCharsets.ISO_8859_1));
+        out.writeBytes(new byte[] {0, 0, 0, 0});
+        out.writeBytes("WEBPVP8 ".getBytes(StandardCharsets.ISO_8859_1));
         out.writeBytes(markers.getBytes(StandardCharsets.ISO_8859_1));
         return out.toByteArray();
     }

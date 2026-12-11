@@ -17,6 +17,7 @@ import in.secureedge.lending.platform.integration.api.VirusScanPort.ScanResult;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -149,6 +150,9 @@ public class DocumentService implements DocumentApi {
     @Transactional
     public DocumentContent open(Long id) {
         Document d = load(id);
+        if (d.getStatus() == Document.Status.ERASED) {
+            throw new NotFoundException("DOC-404", "The document was erased after its retention period");
+        }
         byte[] content = storage.get(d.getStorageKey());
         if (!sha256(content).equals(d.getSha256())) {
             throw new IllegalStateException("Document " + id + " failed integrity check");
@@ -167,6 +171,24 @@ public class DocumentService implements DocumentApi {
         audit.record(AUDIT_ENTITY, d.getId(), decision.name(), Map.of("status", before),
                 Map.of("status", dto.status(), "remarks", remarks == null ? "" : remarks));
         return dto;
+    }
+
+    @Override
+    @Transactional
+    public int erase(String ownerType, Long ownerId, Long partyId) {
+        int n = 0;
+        Instant now = Instant.now();
+        for (Document d : documents.findByOwnerTypeAndOwnerIdOrderByIdDesc(ownerType, ownerId)) {
+            if (d.getStatus() == Document.Status.ERASED || !Objects.equals(d.getPartyId(), partyId)) {
+                continue;
+            }
+            storage.delete(d.getStorageKey());
+            d.markErased(now);
+            audit.record(AUDIT_ENTITY, d.getId(), "ERASE", null, Map.of("ownerType", ownerType, "ownerId", ownerId,
+                    "docType", d.getDocType()));
+            n++;
+        }
+        return n;
     }
 
     private Document load(Long id) {

@@ -47,13 +47,17 @@ class ChecklistAdminController {
         return ApiResponse.ok(checklist.get(id));
     }
 
-    /** Adds the document for this applicant role, or changes (and re-activates) it. */
+    /**
+     * Adds the document for this applicant role, or changes (and re-activates) it. With {@code ?employmentType=}
+     * (SALARIED, SELF_EMPLOYED, ...) the row applies only to applicants of that type and overrides the general row.
+     */
     @PutMapping("/{applicantRole}/{docType}")
     @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize("hasAuthority('ADMIN_PRODUCT:UPDATE')")
     ApiResponse<ConfigChangeDto> upsert(@PathVariable Long id, @PathVariable String applicantRole, @PathVariable String docType,
-            @Valid @RequestBody ItemRequest r) {
-        return ApiResponse.ok(checklist.requestUpsert(id, applicantRole, docType, r.toInput(), r.reason(), CurrentUser.required()));
+            @RequestParam(required = false) String employmentType, @Valid @RequestBody ItemRequest r) {
+        return ApiResponse.ok(checklist.requestUpsert(id, applicantRole, docType, employmentType, r.toInput(), r.reason(),
+                CurrentUser.required()));
     }
 
     /** Deactivates the product's row (the default for that role and document, if any, applies again). */
@@ -61,7 +65,8 @@ class ChecklistAdminController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize("hasAuthority('ADMIN_PRODUCT:UPDATE')")
     ApiResponse<ConfigChangeDto> deactivate(@PathVariable Long id, @PathVariable String applicantRole, @PathVariable String docType,
-            @RequestParam String reason) {
-        return ApiResponse.ok(checklist.requestDeactivate(id, applicantRole, docType, reason, CurrentUser.required()));
+            @RequestParam(required = false) String employmentType, @RequestParam String reason) {
+        return ApiResponse.ok(checklist.requestDeactivate(id, applicantRole, docType, employmentType, reason,
+                CurrentUser.required()));
     }
 }

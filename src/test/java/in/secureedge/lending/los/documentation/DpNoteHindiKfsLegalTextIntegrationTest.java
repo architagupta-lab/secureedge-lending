@@ -136,7 +136,7 @@ class DpNoteHindiKfsLegalTextIntegrationTest extends PostgresIntegrationTest {
         // the KFS OTP goes out in Hindi (Hindi DLT template), OTP masked in the stored payload
         mvc.perform(post(base + "/kfs/shown").header("Authorization", j.maker)).andExpect(status().isOk());
         mvc.perform(post(base + "/kfs/otp").header("Authorization", j.maker)).andExpect(status().isOk());
-        String msg = sms.lastMessage("9812340000");
+        String msg = sms.lastMessage("9812340007");
         assertThat(msg).contains("मुख्य तथ्य विवरण");
         Matcher m = Pattern.compile("OTP (\\d{6})").matcher(msg);
         assertThat(m.find()).isTrue();

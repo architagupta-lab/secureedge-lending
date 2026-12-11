@@ -26,7 +26,7 @@ class ChequeOcrController {
 
     private final KycService kyc;
 
-    @Operation(summary = "Read a cheque image (JPEG / PNG / PDF, max 5 MB) with Verify Edge; the image is not stored")
+    @Operation(summary = "Read a cheque photo (JPEG / PNG / WEBP, max 5 MB) with Verify Edge; the image is not stored")
     @PostMapping(path = "/cheque-ocr", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAuthority('LOS_KYC:RUN')")
     ApiResponse<KycViews.Summary> chequeOcr(@PathVariable Long id, @RequestParam Long applicantId,

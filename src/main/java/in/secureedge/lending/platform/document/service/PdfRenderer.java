@@ -82,8 +82,7 @@ class PdfRenderer {
 
     private byte[] renderText(String template, String html) {
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            PdfRendererBuilder b = new PdfRendererBuilder();
-            b.useFastMode();
+            PdfRendererBuilder b = new PdfRendererBuilder().useFastMode();
             b.useFont(regular.toFile(), "Noto Sans", 400, PdfRendererBuilder.FontStyle.NORMAL, true);
             b.useFont(bold.toFile(), "Noto Sans", 700, PdfRendererBuilder.FontStyle.NORMAL, true);
             b.withHtmlContent(html, null);
@@ -98,8 +97,7 @@ class PdfRenderer {
     /** Java2D layout (correct Devanagari shaping) drawn page by page as vector graphics into an A4 PDF. */
     private byte[] renderVector(String template, String html) {
         try (PDDocument doc = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Java2DRendererBuilder b = new Java2DRendererBuilder();
-            b.useFastMode();
+            Java2DRendererBuilder b = new Java2DRendererBuilder().useFastMode();
             b.useFont(devanagari.toFile(), "Noto Sans Devanagari", 400, Java2DRendererBuilder.FontStyle.NORMAL, true);
             b.useFont(devanagariBold.toFile(), "Noto Sans Devanagari", 700, Java2DRendererBuilder.FontStyle.NORMAL, true);
             b.useFont(regular.toFile(), "Noto Sans", 400, Java2DRendererBuilder.FontStyle.NORMAL, true);

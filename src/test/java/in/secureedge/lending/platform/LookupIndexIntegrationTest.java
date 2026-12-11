@@ -52,7 +52,12 @@ class LookupIndexIntegrationTest extends PostgresIntegrationTest {
             java.util.Map.entry("los_score_result.eligibility_id", "back-pointer, read by application_id"),
             java.util.Map.entry("com_call.customer_id", "calls are read by loan_account_id (indexed)"),
             java.util.Map.entry("com_call.message_id", "back-pointer to the journey message"),
-            java.util.Map.entry("com_conversation.customer_id", "read by loan_account_id (indexed) or provider_ref"));
+            java.util.Map.entry("com_conversation.customer_id", "read by loan_account_id (indexed) or provider_ref"),
+            java.util.Map.entry("prv_notice_ack.application_id", "context only; acknowledgements are read by customer_id"),
+            java.util.Map.entry("prv_consent.application_id", "context only; consents are read by customer_id"),
+            java.util.Map.entry("prv_request.summary_doc_id", "back-pointer to doc_document"),
+            java.util.Map.entry("prv_erasure.request_id", "back-pointer to the erasure request, read by customer_id"),
+            java.util.Map.entry("prv_breach.board_report_doc_id", "back-pointer to doc_document"));
 
     @Autowired JdbcTemplate jdbc;
 

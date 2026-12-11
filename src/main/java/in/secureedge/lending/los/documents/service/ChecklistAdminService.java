@@ -49,7 +49,8 @@ public class ChecklistAdminService implements ConfigChangeHandler {
     }
 
     /** What is stored with the change. */
-    record Payload(String productCode, String applicantRole, String docType, Boolean mandatory, Integer sortOrder) {
+    record Payload(String productCode, String applicantRole, String docType, Boolean mandatory, Integer sortOrder,
+            String employmentType) {
     }
 
     @Transactional(readOnly = true)
@@ -62,16 +63,30 @@ public class ChecklistAdminService implements ConfigChangeHandler {
     @Transactional
     public ConfigChangeDto requestUpsert(Long productId, String applicantRole, String docType, ItemInput in, String reason,
             UserContext maker) {
+        return requestUpsert(productId, applicantRole, docType, null, in, reason, maker);
+    }
+
+    /** Same, for applicants of one employment type only ({@code null} = every applicant). */
+    @Transactional
+    public ConfigChangeDto requestUpsert(Long productId, String applicantRole, String docType, String employmentType, ItemInput in,
+            String reason, UserContext maker) {
         String code = productCode(productId);
-        ConfigChangeAction action = checklist.find(code, applicantRole, docType).isPresent() ? ConfigChangeAction.UPDATE
+        String emp = blankToNull(employmentType);
+        ConfigChangeAction action = checklist.find(code, applicantRole, docType, emp).isPresent() ? ConfigChangeAction.UPDATE
                 : ConfigChangeAction.CREATE;
-        Payload p = new Payload(code, applicantRole, docType, in.mandatory(), in.sortOrder());
+        Payload p = new Payload(code, applicantRole, docType, in.mandatory(), in.sortOrder(), emp);
         return changes.request(TYPE, key(p), action, json.valueToTree(p), reason, maker);
     }
 
     @Transactional
     public ConfigChangeDto requestDeactivate(Long productId, String applicantRole, String docType, String reason, UserContext maker) {
-        Payload p = new Payload(productCode(productId), applicantRole, docType, null, null);
+        return requestDeactivate(productId, applicantRole, docType, null, reason, maker);
+    }
+
+    @Transactional
+    public ConfigChangeDto requestDeactivate(Long productId, String applicantRole, String docType, String employmentType,
+            String reason, UserContext maker) {
+        Payload p = new Payload(productCode(productId), applicantRole, docType, null, null, blankToNull(employmentType));
         return changes.request(TYPE, key(p), ConfigChangeAction.DELETE, json.valueToTree(p), reason, maker);
     }
 
@@ -88,7 +103,10 @@ public class ChecklistAdminService implements ConfigChangeHandler {
         if (p.applicantRole() == null || !ROLES.contains(p.applicantRole())) {
             throw new BusinessException("CHK-101", "applicantRole must be one of " + ROLES);
         }
-        Item existing = checklist.find(p.productCode(), p.applicantRole(), p.docType()).orElse(null);
+        if (p.employmentType() != null && !masters.isActiveLookup("EMPLOYMENT_TYPE", p.employmentType())) {
+            throw new BusinessException("CHK-106", "Unknown or inactive employment type " + p.employmentType());
+        }
+        Item existing = checklist.find(p.productCode(), p.applicantRole(), p.docType(), p.employmentType()).orElse(null);
         if (action == ConfigChangeAction.DELETE) {
             if (existing == null || !existing.active()) {
                 throw new BusinessException("CHK-105", "This product has no active " + p.docType() + " row for " + p.applicantRole());
@@ -113,21 +131,23 @@ public class ChecklistAdminService implements ConfigChangeHandler {
     @Transactional
     public void apply(ConfigChangeAction action, String configKey, JsonNode payload) {
         Payload p = json.convertValue(payload, Payload.class);
-        Item before = checklist.find(p.productCode(), p.applicantRole(), p.docType()).orElse(null);
+        Item before = checklist.find(p.productCode(), p.applicantRole(), p.docType(), p.employmentType()).orElse(null);
         switch (action) {
             case CREATE -> {
-                Long id = checklist.insert(p.productCode(), p.applicantRole(), p.docType(), p.mandatory(), p.sortOrder());
-                audit.record(AUDIT, id, "CREATE", null, checklist.find(p.productCode(), p.applicantRole(), p.docType()).orElseThrow());
+                Long id = checklist.insert(p.productCode(), p.applicantRole(), p.docType(), p.mandatory(), p.sortOrder(),
+                        p.employmentType());
+                audit.record(AUDIT, id, "CREATE", null,
+                        checklist.find(p.productCode(), p.applicantRole(), p.docType(), p.employmentType()).orElseThrow());
             }
             case UPDATE -> {
                 checklist.update(before.id(), p.mandatory(), p.sortOrder());
                 audit.record(AUDIT, before.id(), "UPDATE", before,
-                        checklist.find(p.productCode(), p.applicantRole(), p.docType()).orElseThrow());
+                        checklist.find(p.productCode(), p.applicantRole(), p.docType(), p.employmentType()).orElseThrow());
             }
             case DELETE -> {
                 checklist.deactivate(before.id());
                 audit.record(AUDIT, before.id(), "DEACTIVATE", before,
-                        checklist.find(p.productCode(), p.applicantRole(), p.docType()).orElseThrow());
+                        checklist.find(p.productCode(), p.applicantRole(), p.docType(), p.employmentType()).orElseThrow());
             }
             default -> throw new IllegalStateException("Unsupported action " + action);
         }
@@ -138,6 +158,10 @@ public class ChecklistAdminService implements ConfigChangeHandler {
     }
 
     private static String key(Payload p) {
-        return p.productCode() + "|" + p.applicantRole() + "|" + p.docType();
+        return p.productCode() + "|" + p.applicantRole() + "|" + p.docType() + (p.employmentType() == null ? "" : "|" + p.employmentType());
+    }
+
+    private static String blankToNull(String s) {
+        return s == null || s.isBlank() ? null : s.trim();
     }
 }

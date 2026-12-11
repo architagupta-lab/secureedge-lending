@@ -1,0 +1,40 @@
+<html xmlns:th="http://www.thymeleaf.org">
+<head><meta charset="UTF-8"/>
+<style>
+  @page { size: A4; margin: 18mm 16mm 18mm 16mm;
+          @bottom-center { content: "Page " counter(page) " of " counter(pages); font-size: 8pt; color: #888; } }
+  body { font-family: "Noto Sans"; font-size: 9.5pt; color: #1F2430; line-height: 1.4; }
+  h1 { font-size: 15pt; margin: 0 0 2mm 0; color: #D81F2C; }
+  h2 { font-size: 11pt; margin: 5mm 0 2mm 0; border-bottom: 1px solid #ECEEF3; padding-bottom: 1mm; }
+  .brand { font-weight: 700; font-size: 12pt; }
+  .muted { color: #6B7280; font-size: 8.5pt; }
+  table { width: 100%; border-collapse: collapse; }
+  td, th { border: 1px solid #DADDE5; padding: 1.6mm 2mm; vertical-align: top; }
+  th { background: #F4F5F9; text-align: left; font-weight: 700; }
+  .num { text-align: right; }
+  .key td:first-child { width: 58%; }
+  .big { font-size: 11pt; font-weight: 700; }
+  .box { border: 1px solid #F0424F; padding: 3mm; margin-top: 3mm; }
+</style>
+</head>
+<body>
+<p class="brand" th:text="${bank.name()}">Bank</p>
+<p class="muted"><span th:text="${branch.name()}">Branch</span> (<span th:text="${branch.code()}">CODE</span>) · <span th:text="${date}">date</span></p>
+<p>To<br/><b th:text="${customer.name()}">Name</b><br/><span th:if="${address != null}" th:text="${address}">Address</span><br th:if="${address != null}"/>CIF <span th:text="${customer.cifNo()}">CIF</span></p>
+<h1>Your loan application</h1>
+<p>Ref: Application <b th:text="${app.applicationNo()}">APP</b> · <span th:text="${product.name()}">product</span> ·
+requested <span th:text="${fmt.inr(app.requestedAmount())}">0</span> for <span th:text="${app.tenureMonths()}">0</span> months</p>
+<p>Thank you for applying to us. After careful assessment we regret that we are unable to approve your application.</p>
+<h2>Main reason</h2>
+<p class="box" th:text="${reason}">reason</p>
+<p>This decision is about this application only. You are welcome to apply again when your circumstances change. If the
+decision was based on your credit information report, you can obtain a free copy of your report once a year from the
+credit information company and ask it to correct any mistake.</p>
+<h2>If you disagree</h2>
+<p>Please contact your branch or our Grievance Redressal Officer, <span th:text="${bank.grievanceOfficer()}">GRO</span>,
+<span th:text="${bank.grievancePhone()}">phone</span>, <span th:text="${bank.grievanceEmail()}">email</span>.
+If your complaint is not resolved within 30 days, or you are not satisfied with the reply, you may approach the
+Reserve Bank of India under the Integrated Ombudsman Scheme (https://cms.rbi.org.in).</p>
+<p><br/>For <span th:text="${bank.name()}">Bank</span><br/>Authorised signatory (system generated, no signature required)</p>
+</body>
+</html>

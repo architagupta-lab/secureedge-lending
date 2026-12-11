@@ -72,6 +72,13 @@ public class CustomerAddress extends AuditableEntity {
     }
 
     @SuppressWarnings("checkstyle:ParameterNumber")
+    /** DPDP erasure: street lines removed; pincode / city / state stay (area level only, for portfolio statistics). */
+    public void erase() {
+        this.line1 = "ERASED";
+        this.line2 = null;
+        this.landmark = null;
+    }
+
     public void change(String newLine1, String newLine2, String newLandmark, String newPincode, String newCity,
             String newDistrict, String newStateCode, String newStateName) {
         this.line1 = newLine1;
