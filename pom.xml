@@ -88,6 +88,9 @@
         <!-- API docs (Swagger UI enabled only outside prod) -->
         <dependency><groupId>org.springdoc</groupId><artifactId>springdoc-openapi-starter-webmvc-ui</artifactId><version>${springdoc.version}</version></dependency>
 
+        <!-- Circuit breaker for calls to outside systems (task 45) -->
+        <dependency><groupId>io.github.resilience4j</groupId><artifactId>resilience4j-circuitbreaker</artifactId><version>2.2.0</version></dependency>
+
         <!-- Metrics -->
         <dependency><groupId>io.micrometer</groupId><artifactId>micrometer-registry-prometheus</artifactId></dependency>
 

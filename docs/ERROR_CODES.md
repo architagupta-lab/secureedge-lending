@@ -16,6 +16,12 @@ to quote to support.
 | SEC-101 | 401 | Invalid username or password (also used for inactive users) |
 | SEC-102 | 401 | Refresh token invalid / expired / replayed — log in again |
 | SEC-103 | 401 | Account locked after repeated failures |
+| SEC-105 | 401 | 2FA: verification code expired, already used or unknown - log in again |
+| SEC-106 | 422 | 2FA applies but the user has no registered mobile number |
+| SEC-107 | 401 | 2FA: incorrect verification code (attempts left in the message) |
+| SEC-108 | 401 | 2FA: too many wrong codes - log in again |
+| SEC-109 | 429 | 2FA: new code requested too many times - log in again |
+| SEC-104 | 409 | Already logged in on the maximum number of devices (only with `on-limit=reject`) |
 | SEC-403 | 403 | Branch outside the user's data scope |
 | USR-101 | 422 | Username already exists |
 | USR-102 | 422 | Unknown role |

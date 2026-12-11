@@ -16,7 +16,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import in.secureedge.lending.platform.integration.api.CheckResult;
 import in.secureedge.lending.platform.integration.api.VerificationStatus;
+import in.secureedge.lending.platform.integration.config.CircuitBreakerProperties;
 import in.secureedge.lending.platform.integration.service.ApiCallLogger;
+import in.secureedge.lending.platform.integration.service.ExternalCallGuard;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -118,9 +121,10 @@ class VerifyEdgeHttpAdapterTest {
 
     @Test
     void mapsChequeOcrAndKeepsTheImageOutOfTheLog() {
-        responder.set(n -> 200);
-        body.set("{\"status\":\"SUCCESS\",\"accountNumber\":\"50100099995678\",\"ifsc\":\"sbin0001234\","
-                + "\"accountHolderName\":\"ASHA VERMA\",\"chequeNumber\":\"000123\",\"txnId\":\"OCR-1\"}");
+        on(VerifyEdgeHttpAdapter.CHEQUE_OCR, ok("""
+                {"status":"TXN","message":"Success","transaction_id":"OCR-1",
+                 "data":{"account_number":"50100099995678","ifsc_code":"sbin0001234","account_holder_name":"ASHA VERMA",
+                         "cheque_number":"000123"}}"""));
         byte[] image = "IMAGE-BYTES-ZZZ".getBytes(StandardCharsets.UTF_8);
         var r = adapter.ocrCheque(image, "image/jpeg", "Asha Verma", "REF-OCR");
         assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
@@ -131,10 +135,11 @@ class VerifyEdgeHttpAdapterTest {
         assertThat(r.vendorRef()).isEqualTo("OCR-1");
         assertThat(r.readable()).isTrue();
         ArgumentCaptor<String> request = ArgumentCaptor.forClass(String.class);
-        verify(callLog).log(any(), eq("/cheque/ocr"), any(), anyInt(), request.capture(), any(), any(), any(), any(), anyLong());
+        verify(callLog).log(any(), eq(VerifyEdgeHttpAdapter.CHEQUE_OCR), any(), anyInt(), request.capture(), any(), any(), any(),
+                any(), anyLong());
         assertThat(request.getValue()).contains("<15 bytes>").doesNotContain("SU1BR0U");
         // a VERIFIED read without a usable account is not a pass
-        body.set("{\"status\":\"SUCCESS\",\"accountHolderName\":\"ASHA VERMA\"}");
+        on(VerifyEdgeHttpAdapter.CHEQUE_OCR, ok("{\"status\":\"TXN\",\"data\":{\"account_holder_name\":\"ASHA VERMA\"}}"));
         var partial = adapter.ocrCheque(image, "image/jpeg", "Asha Verma", "REF-OCR2");
         assertThat(partial.readable()).isFalse();
         assertThat(partial.toCheckResult().status()).isEqualTo(VerificationStatus.ERROR);
@@ -300,5 +305,62 @@ class VerifyEdgeHttpAdapterTest {
         verify(callLog, atLeastOnce()).log(eq("VERIFYEDGE"), eq(VerifyEdgeHttpAdapter.BANK_ACCOUNT), eq("REF-15"), anyInt(),
                 req.capture(), any(), any(), any(), any(), anyLong());
         assertThat(req.getValue()).doesNotContain("123456789012").contains("XXXXXXXX9012");
+    }
+
+    // ------------------------------------------------------------------ circuit breaker (task 45)
+
+    private VerifyEdgeHttpAdapter withBreaker(int window) {
+        ExternalCallGuard guard = new ExternalCallGuard(
+                new CircuitBreakerProperties(true, 50, window, window, Duration.ofMillis(400), 1), (MeterRegistry) null);
+        return new VerifyEdgeHttpAdapter(new VerifyEdgeProperties("http", "http://127.0.0.1:" + server.getAddress().getPort(),
+                "client_test", "secret_test", Duration.ofSeconds(2), Duration.ofMillis(800), 0, Duration.ofMillis(10)),
+                callLog, new ObjectMapper(), guard);
+    }
+
+    @Test
+    void openCircuitStopsCallingAFailingVendorAndClosesAgainWhenItRecovers() throws Exception {
+        VerifyEdgeHttpAdapter strict = withBreaker(4);
+        on(VerifyEdgeHttpAdapter.IFSC, new Answer(503, "{\"message\":\"down\"}"));
+        for (int i = 0; i < 4; i++) {
+            assertThat(strict.lookupIfsc("SBIN0001234", "R" + i).status()).isEqualTo(VerificationStatus.ERROR);
+        }
+        assertThat(calls(VerifyEdgeHttpAdapter.IFSC)).isEqualTo(4);
+
+        CheckResult paused = strict.lookupIfsc("SBIN0001234", "R-open");
+        assertThat(paused.status()).as("answered without calling the vendor").isEqualTo(VerificationStatus.ERROR);
+        assertThat(calls(VerifyEdgeHttpAdapter.IFSC)).isEqualTo(4);
+        verify(callLog).log(eq("VERIFYEDGE"), eq(VerifyEdgeHttpAdapter.IFSC), eq("R-open"), anyInt(), any(), any(), any(), eq("ERROR"),
+                eq("Circuit open: calls paused after repeated failures"), anyLong());
+
+        Thread.sleep(500); // wait-in-open is 400 ms: the next call is a trial and the vendor is healthy again
+        on(VerifyEdgeHttpAdapter.IFSC, ok("{\"status\":\"TXN\",\"data\":{\"bank\":\"State Bank of India\"}}"));
+        assertThat(strict.lookupIfsc("SBIN0001234", "R-trial").status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(strict.lookupIfsc("SBIN0001234", "R-closed").status()).isEqualTo(VerificationStatus.VERIFIED);
+        assertThat(calls(VerifyEdgeHttpAdapter.IFSC)).isEqualTo(6);
+    }
+
+    @Test
+    void answersFromTheVendorNeverOpenTheCircuit() {
+        VerifyEdgeHttpAdapter strict = withBreaker(4);
+        on(VerifyEdgeHttpAdapter.IFSC, new Answer(404, "{\"message\":\"IFSC not found\"}"));
+        for (int i = 0; i < 8; i++) {
+            assertThat(strict.lookupIfsc("SBIN0009999", "N" + i).status()).isEqualTo(VerificationStatus.NOT_FOUND);
+        }
+        assertThat(calls(VerifyEdgeHttpAdapter.IFSC)).as("every call reached the vendor").isEqualTo(8);
+    }
+
+    @Test
+    void panFallsBackToUtiAtOnceWhenPanPlusIsPaused() {
+        VerifyEdgeHttpAdapter strict = withBreaker(2);
+        on(VerifyEdgeHttpAdapter.PAN_PLUS, new Answer(500, "{}"));
+        on(VerifyEdgeHttpAdapter.UTI_PAN, ok("{\"status\":\"TXN\",\"data\":{\"pan_status\":\"VALID\",\"name_match\":true,\"dob_match\":true}}"));
+        strict.verifyPan("ABCDE1234F", "Ravi Kumar", LocalDate.of(1990, 4, 12), "P1");
+        strict.verifyPan("ABCDE1234F", "Ravi Kumar", LocalDate.of(1990, 4, 12), "P2");
+        assertThat(calls(VerifyEdgeHttpAdapter.PAN_PLUS)).isEqualTo(2);
+
+        CheckResult r = strict.verifyPan("ABCDE1234F", "Ravi Kumar", LocalDate.of(1990, 4, 12), "P3");
+        assertThat(calls(VerifyEdgeHttpAdapter.PAN_PLUS)).as("PAN Plus is paused, not called").isEqualTo(2);
+        assertThat(calls(VerifyEdgeHttpAdapter.UTI_PAN)).isEqualTo(3);
+        assertThat(r.status()).isEqualTo(VerificationStatus.VERIFIED);
     }
 }

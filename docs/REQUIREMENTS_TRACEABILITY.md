@@ -150,11 +150,11 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 7.4.10 | PII masked in logs; Aadhaar never stored | Done (0.15) | Logback converters replace %m / %wEx: PAN, Aadhaar, mobile, account numbers, e-mail, secrets masked in every line incl. library messages; verified live on the app's appender and by scanning a full test-run log (0 leaks); Aadhaar never stored |
 | 7.4.11 | Config not code | Done | products, checklists, KYC requirements, scorecards in DB |
 | 7.4.12 | traceId MDC; masking filter on body logging | Done (0.15) | traceId in every line / JSON field; there is no request-body logging, and any that is added is masked by the same converters |
-| 7.4.13 | Timeouts, retry, circuit breaker, int_api_log | Partial | timeouts/retry/log done; circuit breaker (Resilience4j) not added |
+| 7.4.13 | Timeouts, retry, circuit breaker, int_api_log | Done (task 45) | timeouts, retry (Verify Edge; e-mail is re-queued by the dispatcher) and int_api_log as before; Resilience4j circuit breaker (`ExternalCallGuard`) now on Verify Edge (one breaker per API), SMTP e-mail and ClamAV; settings `secureedge.integration.circuit-breaker.*`; any new real adapter must use the guard |
 | 7.4.14 | Unit + integration tests; golden data for calculators | Done | EMI, name match, credit golden CSVs |
 | 7.4.15 | Google style/Checkstyle; Lombok limited | Done (0.17) | focused Checkstyle gate (config/checkstyle.xml: defects and coding rules - empty catch, equals/hashCode, String ==, braces, star / unused imports, no System.out / printStackTrace since they bypass PII masking); full Google formatting style not imposed |
 | 7.6 | Standard API response envelope | Done | `ApiResponse` |
-| 7.7 | Git workflow, CI gates (build, tests, Modulith, Checkstyle, SpotBugs, OWASP) | Done (0.17) | `mvn verify` = Checkstyle (validate) + tests + Modulith / ArchUnit + JaCoCo + SpotBugs with FindSecBugs (0 findings; reviewed exclusions in config/spotbugs-exclude.xml); OWASP dependency check in CI fails on CVSS ≥ 7 (needs the NVD_API_KEY secret) |
+| 7.7 | Git workflow, CI gates (build, tests, Modulith, Checkstyle, SpotBugs, OWASP) | Done (0.17) | `mvn verify` = Checkstyle (validate) + tests + Modulith / ArchUnit + JaCoCo + SpotBugs with FindSecBugs (0 findings; reviewed exclusions in config/spotbugs-exclude.xml); OWASP dependency check in CI fails on CVSS ≥ 7 (runs once the NVD_API_KEY repository secret is set, see docs/CONFIGURATION.md) |
 
 ## §8 Database
 
@@ -257,20 +257,20 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | ID | Requirement | Status | Evidence / gap |
 |---|---|---|---|
 | 12.1a | OAuth2/OIDC IdP, 15-min tokens, refresh rotation | Partial | local issuer; rotation done |
-| 12.1b | 2FA for staff | Not started | with IdP |
+| 12.1b | 2FA for staff | Done (task 42) | SMS OTP after password, off by default (`TWO_FACTOR_ENABLED`); TwoFactorIntegrationTest; IdP / TOTP can replace later |
 | 12.1c | Password policy (8 chars, complexity, 90 days, last 5, lock after 5) | Done | |
-| 12.1d | Restrict concurrent logins; 15-min idle; revoke on logout | Partial | 15-min tokens + revoke; concurrent-login limit not built |
+| 12.1d | Restrict concurrent logins; 15-min idle; revoke on logout | Done (task 42) | `sec_session`: limit (default 1, evict-oldest / reject), 15-min idle, revoke on logout; SessionLimitIntegrationTest |
 | 12.1e | RBAC + data scope + amount limit + maker-checker | Done (0.5) | |
 | 12.1f | OWASP: validation, parameterised SQL, headers, rate limiting | Done | nginx + Spring headers |
 | 12.1g | File upload: whitelist, size, ClamAV, random key, no public URL | Done | |
-| 12.1h | Secrets out of repo; gitleaks in CI | Partial | env/.env 600; gitleaks not wired |
+| 12.1h | Secrets out of repo; gitleaks in CI | Done (task 43) | env/.env 600; CI job `secret-scan` runs gitleaks over the full history on every push/PR and fails on a finding (`.gitleaks.toml`, pinned + checksum-verified binary) |
 | 12.1i | TLS 1.2+, AES-256 PII, encrypted backups | Done | GPG optional for backups |
 | 12.1j | VAPT before release | Decision | process item, DEPLOYMENT checklist |
-| 12.2a | Audit: entity, action, old→new, user, role, IP, device, time, traceId | Partial | role not stored on audit rows |
+| 12.2a | Audit: entity, action, old→new, user, role, IP, device, time, traceId | Done (task 44) | `aud_audit_log.role` (not null) filled on every record: the user's role codes, SYSTEM for jobs/unauthenticated events; shown in the audit API and the AUDIT_ACTIVITY report |
 | 12.2b | Audit append-only at DB level | Done | afterMigrate.sql, tested |
 | 12.2c | Login, failed logins, privilege and config changes audited | Done | |
 | 12.2d | Reports & downloads audited | Done (0.13) | report views, file requests and downloads audited; AUDIT_ACTIVITY report |
-| 12.2e | Retention 8–10 years configurable | Not started | |
+| 12.2e | Retention 8–10 years configurable | Done (task 44) | `secureedge.audit.retention.years` (default 10, below 8 refuses to start); monthly archive job exports rows older than `archive-after-months` to checksummed gzip files (`aud_archive_run`); purge past retention is a DBA step, `deploy/db/audit-purge.sql`. Bank to confirm the retention period and the archive storage |
 | 12.3 | Regulatory checklist (KFS, digital lending, penal charges, IRACP, foreclosure, document release, FPC, KYC, CIC reporting, DPDP, Aadhaar, data localisation) | Partial | KYC/CKYC partial, Aadhaar rule done, DPDP consent for bureau done, data localisation = deployment; rest with their modules |
 
 ## §13 Batch and reports
@@ -278,7 +278,7 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | ID | Requirement | Status |
 |---|---|---|
 | 13.1 | 13 EOD jobs in order, restartable, idempotent, ShedLock, bat_job_run/error, alerts | Partial | all 13 jobs (0.14: #1 EodPreCheckJob with day lock, #9 + stale drafts, #11 NotificationJob, replaced in 0.19 by ReminderJourneyJob - the 16.4 journey); restart-safe; failure alerts by SMS + e-mail; runbook docs/runbooks/eod-failure.md. Open: #3 presentation lead days (presents on the due date), Spring Batch vs EodRunner decision (6.2h) |
-| 13.1b | Month-end and year-end jobs | Partial | ProvisioningJob (0.9), BureauReportingFileJob (0.13); MonthEndAccrualGlJob + AccrualReversalJob (the blueprint InterestGlCapitalisationJob) and RegulatoryReturnsJob (CSV; XBRL / CIMS formats wait for the bank) done in task 33; year-end bulk interest certificates pending (certificates are on demand) |
+| 13.1b | Month-end and year-end jobs | Partial | ProvisioningJob (0.9), BureauReportingFileJob (0.13); MonthEndAccrualGlJob + AccrualReversalJob (the blueprint InterestGlCapitalisationJob) and RegulatoryReturnsJob (CSV; XBRL / CIMS formats wait for the bank) done in task 33; year-end bulk interest certificates: N6 InterestCertificateJob (written and tested with mocks and one loan; not yet run through a real 31 March EOD) |
 | 13.1c | Business date roll respecting holidays | Done (0.7) | mst_holiday |
 | 13.2 | Blueprint 13.2 reports (14 lines), async heavy reports | Done (0.13) | `lms.reporting`: APPLICATION_PIPELINE, SANCTION_REGISTER, DEVIATION_REPORT, DISBURSAL_REGISTER, DCB, DPD_SMA, NPA_MOVEMENT, PROVISIONING, PORTFOLIO, NACH, COLLECTION_AGENT, CIC_FILE + CRILC_SMA, AUDIT_ACTIVITY; SOA / interest certificate / NOC PDFs; preview + async CSV + audited download; daily snapshot table |
 | 13.2b | Excel / PDF output for heavy reports | Partial | CSV (UTF-8 BOM, opens in Excel, formula-injection guard); native .xlsx and report-level PDF not built |
@@ -290,13 +290,13 @@ start with `src/`, `docs/`, `deploy/` or `web:` (= secureedge-lending-web repo).
 | 14.0 | Coverage 90% financial core / 75% rest (JaCoCo gate) | Done (0.15) | `mvn verify` fails below 75% line coverage overall or 90% in any financial-core package (finance, money, loan account, repayment, charges, IRACP). At 0.15: 90.7% overall, core 93–97% |
 | 14.1 | Unit, golden, module integration, architecture, API tests | Done | |
 | 14.1b | Contract tests per vendor (WireMock) | Partial | real HTTP stub for Verify Edge; others with their adapters |
-| 14.1c | Batch, performance (EOD 1 lakh loans, p95 < 500 ms), security (ZAP), UAT | Partial | EOD at 1 lakh loans measured (0.16): ordinary 7.0 / due day 14.1 / worst-case month-end 15.7 min on a 2-CPU sandbox vs 2 h target - harness `EodPerformanceTest`, docs/PERFORMANCE.md. API p95 load test, ZAP scan, UAT pending |
+| 14.1c | Batch, performance (EOD 1 lakh loans, p95 < 500 ms), security (ZAP), UAT | Partial | EOD at 1 lakh loans measured (0.16): ordinary 7.0 / due day 14.1 / worst-case month-end 15.7 min on a 2-CPU sandbox vs 2 h target - harness `EodPerformanceTest`, docs/PERFORMANCE.md. API p95 load test, ZAP scan, UAT pending; API load test (task 46): Gatling scripts in `perf/gatling` (p95 < 500 ms assertion per request type), first local run 5,003 requests / 50 users, p95 22 ms, 0 failures; OWASP ZAP script `scripts/zap-scan.sh` + manual workflow `security-scan` written but NOT yet run (needs Docker and a UAT server); load test at UAT scale and the ZAP run are still to do |
 | 14.2 | Must-have scenarios (12 groups) | Partial | LOS done; LMS: disbursal, DPD, receipts, NACH, reversal, GL, IRACP, provisioning, prepayment, foreclosure, closure + refund, collections, restructure (downgrade + monitoring), LOSS, write-off + recovery (0.12); backdated recompute and EOD performance pending |
 | 14.3 | Environments local/dev/qa/uat/pre-prod/prod; masked data only | Partial | profiles local/dev/uat/prod |
 | 14.4a | CI pipeline + Docker image + registry | Partial | GitHub Actions; SonarQube not wired |
 | 14.4b | 2+ nodes, LB, DB replica, DR | Partial | documented; single-server compose provided |
 | 14.4c | Flyway at start or release step; backward-compatible migrations | Done | |
-| 14.4d | Monitoring: health, Prometheus, Grafana dashboards, alerting, central logs | Partial | health + Prometheus endpoint only |
+| 14.4d | Monitoring: health, Prometheus, Grafana dashboards, alerting, central logs | Done (written, not run on a monitoring server) | Task 47: `OperationalMetrics`, `deploy/monitoring` (Prometheus, 15 alert rules, Alertmanager, Grafana dashboard); central logs not covered |
 
 ## §15 Roadmap, DoD, decisions
 

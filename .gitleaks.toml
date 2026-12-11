@@ -1,0 +1,13 @@
+# gitleaks configuration (CI job "secret-scan"). Extends the default ruleset.
+title = "secureedge-lending gitleaks"
+
+[extend]
+useDefault = true
+
+# Add reviewed false positives here only, each with a reason (path or exact regex).
+# Nothing is allowlisted yet: the first CI run shows whether any fixtures need an entry.
+[allowlist]
+description = "Build output only"
+paths = [
+  '''^target/''',
+]

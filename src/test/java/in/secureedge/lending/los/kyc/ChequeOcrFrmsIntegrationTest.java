@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 /**
  * Task 41 on the mock adapters. Cheque OCR: markers in the image bytes (ACCT= / IFSC= / NAME=) set what is "read", the last four
- * digits of the account pick the outcome. FRMS: the last four digits of the mobile (0000 hard hit, 1111 alert, 9999 outage).
+ * digits of the account pick the outcome. FRMS: the last four digits of the mobile (6666 hard hit, 7777 alert, 8888 outage).
  */
 class ChequeOcrFrmsIntegrationTest extends PostgresIntegrationTest {
 
@@ -90,7 +90,7 @@ class ChequeOcrFrmsIntegrationTest extends PostgresIntegrationTest {
         assertThat(check(s, "FRMS").get("required").asBoolean()).isFalse();
 
         // alert -> REVIEW, an officer (not the maker) decides
-        long alert = createAndSubmit(maker, "9812341111");
+        long alert = createAndSubmit(maker, "9812347777");
         s = awaitCheckState(maker, alert, "FRMS", "REVIEW");
         assertThat(check(s, "FRMS").at("/latest/message").asText()).contains("Risk score 65");
         long vid = check(s, "FRMS").at("/latest/verificationId").asLong();
@@ -104,7 +104,7 @@ class ChequeOcrFrmsIntegrationTest extends PostgresIntegrationTest {
         assertThat(check(s, "FRMS").get("state").asText()).isEqualTo("PASSED");
 
         // hard hit -> FAILED and cannot be overridden; KYC cannot complete even though every required check passed
-        long block = createAndSubmit(maker, "9812340000");
+        long block = createAndSubmit(maker, "9812346666");
         s = awaitCheckState(maker, block, "FRMS", "FAILED");
         assertThat(check(s, "FRMS").at("/latest/overridable").asBoolean()).isFalse();
         long applicant = primaryApplicantId(maker, block);
@@ -123,11 +123,11 @@ class ChequeOcrFrmsIntegrationTest extends PostgresIntegrationTest {
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("FRMS")));
 
         // outage with the default fail-closed setting -> REVIEW (nobody is cleared unscreened)
-        long down = createAndSubmit(maker, "9812349999");
+        long down = createAndSubmit(maker, "9812348888");
         assertThat(check(awaitCheckState(maker, down, "FRMS", "REVIEW"), "FRMS").at("/latest/providerStatus").asText()).isEqualTo("ERROR");
 
         // the PAN and mobile are not in the API log
-        assertThat(jdbc.queryForObject("select count(*) from int_api_log where endpoint = 'frms/screen' and (request::text like '%9812340000%' "
+        assertThat(jdbc.queryForObject("select count(*) from int_api_log where endpoint = 'frms/screen' and (request::text like '%9812346666%' "
                 + "or request::text like '%ABCDE%')", Long.class)).isZero();
     }
 

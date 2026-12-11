@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- API load test (Blueprint 14.1, task 46). A separate project: it is not part of the application build.
+     Run: mvn -f perf/gatling/pom.xml gatling:test -DbaseUrl=https://<uat host> -Dusers=50 -DdurationSec=120  (see perf/README.md) -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>in.secureedge</groupId>
+    <artifactId>lending-load-test</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
+
+    <properties>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <gatling.version>3.16.1</gatling.version>
+        <gatling-maven-plugin.version>4.22.4</gatling-maven-plugin.version>
+        <!-- defaults; override with -D on the command line -->
+        <baseUrl>http://localhost:8080</baseUrl>
+        <users>50</users>
+        <rampSec>30</rampSec>
+        <durationSec>120</durationSec>
+        <loginUser>maker</loginUser>
+        <loginPassword>Secure@123</loginPassword>
+        <branchCode>PAT001</branchCode>
+        <productCode>PL_SALARIED</productCode>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.gatling.highcharts</groupId>
+            <artifactId>gatling-charts-highcharts</artifactId>
+            <version>${gatling.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>io.gatling</groupId>
+                <artifactId>gatling-maven-plugin</artifactId>
+                <version>${gatling-maven-plugin.version}</version>
+                <configuration>
+                    <simulationClass>in.secureedge.loadtest.ApiLoadSimulation</simulationClass>
+                    <runMultipleSimulations>false</runMultipleSimulations>
+                    <!-- forwarded to the simulation as system properties -->
+                    <jvmArgs>
+                        <jvmArg>-DbaseUrl=${baseUrl}</jvmArg>
+                        <jvmArg>-Dusers=${users}</jvmArg>
+                        <jvmArg>-DdurationSec=${durationSec}</jvmArg>
+                        <jvmArg>-DrampSec=${rampSec}</jvmArg>
+                        <jvmArg>-DloginUser=${loginUser}</jvmArg>
+                        <jvmArg>-DloginPassword=${loginPassword}</jvmArg>
+                        <jvmArg>-DbranchCode=${branchCode}</jvmArg>
+                        <jvmArg>-DproductCode=${productCode}</jvmArg>
+                    </jvmArgs>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -50,4 +50,36 @@ finish within 10 minutes on the ordinary day.
 - EOD is single-node (advisory lock) and each item runs in its own transaction (Blueprint 13: one bad loan never
   stops the rest). Throughput is therefore bound by per-transaction round trips; the next lever, if ever needed, is
   parallel item processing per job (items are independent), not a different batch framework.
-- API p95 < 500 ms (Blueprint 14) is not measured here; it needs a load test (Gatling / k6) against a deployed stack.
+- API p95 < 500 ms (Blueprint 14): see "API load test" below. The first run is a local baseline; repeat it on the UAT server.
+
+
+## API load test (task 46)
+
+Scripts: `perf/gatling` (Gatling, see `perf/README.md`). Each virtual user signs in once, then 20% current user, 20% master list,
+20% application list, 25% opens an application, 15% creates a draft application, with 0.3 to 1.2 s between requests. The build
+fails when any request type has p95 of 500 ms or more, or more than 1% of requests fail.
+
+First run (2026-12-10, 0.19.0 jar, 2-CPU sandbox, PostgreSQL and the load generator on the same machine, 50 users ramped over
+15 s, 60 s of load, dev seed data):
+
+| Result | Value |
+|---|---:|
+| Requests | 5,003 (0 failed) |
+| Mean / p95 / p99 / max response | 12 / 22 / 245 / 696 ms |
+| p95 per request type | current user 8 ms, master list 11 ms, application list 14 ms, open application 21 ms, create draft 51 ms |
+
+This is a **light local baseline** (about 65 requests per second, small database), not the sign-off. Before go-live repeat it on
+the UAT server with production-like data volume (1 lakh loans) and more users (`-Dusers=100 -DdurationSec=600`).
+
+**Finding fixed by the first run:** several sign-ins of the same user at the same moment failed with 409 "Record was changed by
+another user" (the versioned user row was updated by each login). Login bookkeeping now uses a direct update without the version
+(`ConcurrentLoginIntegrationTest`).
+
+## Security scan (OWASP ZAP)
+
+`scripts/zap-scan.sh` and the manual workflow `security-scan` scan the OpenAPI document of a UAT server (see `perf/README.md`).
+**Not run yet**: it needs Docker and a deployed UAT server; fix every WARN-level alert when it is. A manual check of the running
+app found the security headers in place (nosniff, frame deny, CSP, no-store, no-referrer), actuator and Prometheus not public,
+and CORS refusing an unknown origin. One gap was found and fixed: the API documentation (`/v3/api-docs`, Swagger UI) was served
+to anyone in every profile although the docs said not in production; the new `application-prod.yml` turns it off
+(`ProdProfileConfigTest`).

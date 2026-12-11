@@ -1,0 +1,8 @@
+# Production-only overrides (profile "prod"). Everything else comes from application.yml and the environment.
+# API documentation is not served in production: /v3/api-docs would show the whole API surface to anyone who can reach the
+# server (OWASP ZAP / pen-test finding). UAT keeps it, and the ZAP scan reads it from there.
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    enabled: false

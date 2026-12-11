@@ -19,6 +19,12 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import in.secureedge.lending.platform.security.service.SessionService;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
@@ -45,7 +51,8 @@ class SecurityConfig {
 
     @Bean
     SecurityFilterChain api(HttpSecurity http, ObjectMapper mapper,
-            @Value("${springdoc.swagger-ui.enabled:false}") boolean swaggerEnabled) throws Exception {
+            @Value("${springdoc.swagger-ui.enabled:false}") boolean swaggerEnabled,
+            @Value("${management.server.port:}") String managementPort) throws Exception {
         http.csrf(c -> c.disable()) // bearer tokens only, no cookies -> CSRF not applicable
                 .cors(c -> { })
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -56,7 +63,8 @@ class SecurityConfig {
                                 "default-src 'self'; frame-ancestors 'none'; object-src 'none'"))
                         .referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
                 .authorizeHttpRequests(a -> {
-                    a.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh").permitAll();
+                    a.requestMatchers(HttpMethod.POST, "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/2fa/verify",
+                            "/api/v1/auth/2fa/resend").permitAll();
                     a.requestMatchers(HttpMethod.POST, "/api/v1/los/emi-calculator").permitAll();
                     // eSign ASP callback: authenticated by HMAC signature, not by user token
                     a.requestMatchers(HttpMethod.POST, "/api/v1/los/esign/callback").permitAll();
@@ -65,6 +73,12 @@ class SecurityConfig {
                             "/api/v1/integrations/payment-link/callback").permitAll();
                     a.requestMatchers(HttpMethod.GET, "/api/v1/public/communication/unsubscribe").permitAll();
                     a.requestMatchers("/actuator/health/**", "/actuator/info").permitAll();
+                    // Prometheus scrapes the separate management port on the internal network (task 47); that port is never published,
+                    // so it needs no token. On the API port /actuator/prometheus still needs SYSTEM:MONITOR.
+                    if (managementPort != null && !managementPort.isBlank()) {
+                        int port = Integer.parseInt(managementPort.trim());
+                        a.requestMatchers(req -> req.getLocalPort() == port && req.getRequestURI().equals("/actuator/prometheus")).permitAll();
+                    }
                     if (swaggerEnabled) {
                         a.requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").permitAll();
                     }
@@ -111,9 +125,19 @@ class SecurityConfig {
     }
 
     @Bean
-    JwtDecoder jwtDecoder(SecretKey key, JwtProperties props) {
+    JwtDecoder jwtDecoder(SecretKey key, JwtProperties props, SessionService sessions) {
         NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
-        decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(props.issuer()));
+        // task 42: a token is only good while its login session is active (not logged out, evicted or idle too long)
+        OAuth2TokenValidator<Jwt> sessionActive = jwt -> {
+            Number sid = jwt.getClaim(CurrentUser.CLAIM_SESSION_ID);
+            Number uid = jwt.getClaim(CurrentUser.CLAIM_USER_ID);
+            if (sid == null || uid == null || !sessions.validateAndTouch(sid.longValue(), uid.longValue(), jwt.getSubject())) {
+                return OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token", "Session ended or expired", null));
+            }
+            return OAuth2TokenValidatorResult.success();
+        };
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(JwtValidators.createDefaultWithIssuer(props.issuer()),
+                sessionActive));
         return decoder;
     }
 

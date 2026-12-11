@@ -27,11 +27,11 @@ class FrmsFailOpenIntegrationTest extends PostgresIntegrationTest {
     @Test
     void outagePassesButIsMarkedNotScreenedWhileAHardHitStillFails() throws Exception {
         String maker = token("maker");
-        JsonNode s = awaitFrms(maker, create(maker, "9812349999"), "PASSED");
+        JsonNode s = awaitFrms(maker, create(maker, "9812348888"), "PASSED");
         assertThat(frms(s).at("/latest/message").asText()).startsWith("Not screened").contains("fail-open");
         assertThat(frms(s).at("/latest/providerStatus").asText()).isEqualTo("ERROR");
         // a hard hit is never affected by the setting
-        awaitFrms(maker, create(maker, "9812340000"), "FAILED");
+        awaitFrms(maker, create(maker, "9812346666"), "FAILED");
     }
 
     private JsonNode awaitFrms(String token, long id, String state) throws Exception {

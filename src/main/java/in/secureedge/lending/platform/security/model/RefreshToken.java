@@ -34,11 +34,16 @@ public class RefreshToken {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
+    /** Login session this token belongs to (task 42); null on tokens issued before sessions existed (they cannot be refreshed). */
+    @Column(name = "session_id")
+    private Long sessionId;
+
     protected RefreshToken() {
     }
 
-    public RefreshToken(Long userId, String tokenHash, Instant expiresAt) {
+    public RefreshToken(Long userId, String tokenHash, Instant expiresAt, Long sessionId) {
         this.userId = userId;
+        this.sessionId = sessionId;
         this.tokenHash = tokenHash;
         this.issuedAt = Instant.now();
         this.expiresAt = expiresAt;

@@ -28,5 +28,5 @@ ENV TZ=UTC \
     JAVA_OPTS="-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 \
-  CMD curl -fs http://localhost:8080/actuator/health/readiness || exit 1
+  CMD curl -fs http://localhost:${MANAGEMENT_SERVER_PORT:-8080}/actuator/health/readiness || exit 1
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]

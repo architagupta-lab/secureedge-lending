@@ -8,6 +8,8 @@ import in.secureedge.lending.platform.integration.api.CheckResult;
 import in.secureedge.lending.platform.integration.api.IdentityVerificationPort;
 import in.secureedge.lending.platform.integration.api.VerificationStatus;
 import in.secureedge.lending.platform.integration.service.ApiCallLogger;
+import in.secureedge.lending.platform.integration.service.ExternalCallGuard;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import in.secureedge.lending.platform.integration.client.PayloadMasker;
 import java.net.http.HttpClient;
 import java.time.LocalDate;
@@ -16,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -69,14 +72,21 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
     private final VerifyEdgeProperties props;
     private final ApiCallLogger callLog;
     private final ObjectMapper json;
+    private final ExternalCallGuard guard;
 
     VerifyEdgeHttpAdapter(VerifyEdgeProperties props, ApiCallLogger callLog, ObjectMapper json) {
+        this(props, callLog, json, ExternalCallGuard.defaults());
+    }
+
+    @Autowired
+    VerifyEdgeHttpAdapter(VerifyEdgeProperties props, ApiCallLogger callLog, ObjectMapper json, ExternalCallGuard guard) {
         if (props.baseUrl() == null || props.baseUrl().isBlank()) {
             throw new IllegalStateException("secureedge.integration.verify-edge.base-url is required in http mode");
         }
         this.props = props;
         this.callLog = callLog;
         this.json = json;
+        this.guard = guard;
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(props.connectTimeout()).build());
         factory.setReadTimeout(props.readTimeout());
@@ -274,11 +284,22 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
     private Reply call(String path, Object body, String maskedRequest, String ref) {
         int attempts = props.retries() + 1;
         Reply last = null;
+        // One breaker per API: when PAN Plus is down the PAN check falls back to UTI at once instead of waiting for time-outs.
+        CircuitBreaker breaker = guard.breaker(SYSTEM + ":" + path);
         for (int attempt = 1; attempt <= attempts; attempt++) {
             long start = System.nanoTime();
+            if (!guard.permit(breaker)) {
+                Long logId = callLog.log(SYSTEM, path, ref, attempt, maskedRequest, null, null, "ERROR",
+                        "Circuit open: calls paused after repeated failures", 0);
+                log.warn("Verify Edge {} skipped: circuit open", path);
+                return new Reply(VerificationStatus.ERROR, json.createObjectNode(), logId, "Verification service unavailable");
+            }
+            boolean reported = false;
             try {
                 String raw = client.post().uri(path).contentType(MediaType.APPLICATION_JSON).body(body)
                         .retrieve().body(String.class);
+                guard.success(breaker, System.nanoTime() - start);
+                reported = true;
                 JsonNode root = json.readTree(raw == null || raw.isBlank() ? "{}" : raw);
                 VerificationStatus status = envelopeStatus(root);
                 String message = status == VerificationStatus.VERIFIED ? null : text(root, "message");
@@ -294,10 +315,15 @@ class VerifyEdgeHttpAdapter implements IdentityVerificationPort {
                         status.name(), message, elapsed(start));
                 last = new Reply(status, parse(raw), logId, "Verify Edge: " + message);
                 if (code != 429) {
-                    return last; // the vendor answered definitively: no retry
+                    guard.success(breaker, System.nanoTime() - start); // a definitive answer: the vendor is up
+                    return last; // no retry
                 }
+                guard.failure(breaker, System.nanoTime() - start, e);
                 log.warn("Verify Edge {} attempt {}/{} busy (429)", path, attempt, attempts);
             } catch (Exception e) {
+                if (!reported) {
+                    guard.failure(breaker, System.nanoTime() - start, e);
+                }
                 Integer http = e instanceof HttpServerErrorException se ? se.getStatusCode().value() : null;
                 Long logId = callLog.log(SYSTEM, path, ref, attempt, maskedRequest, null, http, "ERROR",
                         e.getClass().getSimpleName() + ": " + e.getMessage(), elapsed(start));

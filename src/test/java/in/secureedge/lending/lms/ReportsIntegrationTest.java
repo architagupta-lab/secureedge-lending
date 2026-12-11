@@ -41,6 +41,8 @@ class ReportsIntegrationTest extends PostgresIntegrationTest {
     @Autowired OutboxApi outbox;
     @Autowired EodApi eod;
     @Autowired BusinessDateService businessDate;
+    @Autowired in.secureedge.lending.lms.reporting.service.CustomerDocumentService customerDocs;
+    @Autowired in.secureedge.lending.platform.document.api.DocumentApi documents;
 
     private LosJourney j;
     private String ops;
@@ -145,6 +147,16 @@ class ReportsIntegrationTest extends PostgresIntegrationTest {
         mvc.perform(get("/api/v1/reports/requests/" + rid + "/download").header("Authorization", ops)).andExpect(status().isNotFound());
         assertThat(jdbc.queryForObject("select count(*) from aud_audit_log where action = 'DOWNLOAD_DISBURSAL_REGISTER' and entity_id = ?",
                 Long.class, rid)).isEqualTo(1L);
+
+        // year-end batch (N6): one stored certificate per loan and year, a second run adds nothing
+        int certFy = businessDate.today().getMonthValue() >= 4 ? businessDate.today().getYear() + 1 : businessDate.today().getYear();
+        boolean paidInterest = jdbc.queryForObject("select count(*) from lms_ledger_entry where loan_account_id = ? and dr_cr = 'CR' "
+                + "and component = 'INTEREST' and amount > 0 and txn_type in ('RECEIPT','PREPAYMENT') and value_date between ? and ?",
+                Long.class, a, LocalDate.of(certFy - 1, 4, 1), LocalDate.of(certFy, 3, 31)) > 0;
+        assertThat(customerDocs.loansWithInterestPaid(certFy).contains(a)).isEqualTo(paidInterest);
+        assertThat(customerDocs.issueInterestCertificate(a, certFy)).isTrue();
+        assertThat(customerDocs.issueInterestCertificate(a, certFy)).isFalse();
+        assertThat(documents.list("LMS_LOAN", a).stream().filter(d -> "INTEREST_CERTIFICATE".equals(d.docType())).count()).isEqualTo(1L);
 
         // customer documents
         assertThat(pdfText("/api/v1/lms/loan-accounts/" + a + "/documents/SOA"))

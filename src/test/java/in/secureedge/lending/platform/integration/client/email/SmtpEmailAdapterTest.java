@@ -9,11 +9,15 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import in.secureedge.lending.platform.integration.api.EmailPort.Attachment;
+import in.secureedge.lending.platform.integration.config.CircuitBreakerProperties;
 import in.secureedge.lending.platform.integration.service.ApiCallLogger;
+import in.secureedge.lending.platform.integration.service.ExternalCallGuard;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.mail.Multipart;
 import jakarta.mail.Part;
 import jakarta.mail.Session;
@@ -21,6 +25,7 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.time.Duration;
 import java.util.Properties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +48,22 @@ class SmtpEmailAdapterTest {
         ObjectProvider<JavaMailSender> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(sender);
         adapter = new SmtpEmailAdapter(provider, callLog, "", "SecureEdge Lending", "noreply@secureedge.in");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void openCircuitFailsFastWithoutTouchingTheMailServer() {
+        ObjectProvider<JavaMailSender> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(sender);
+        ExternalCallGuard guard = new ExternalCallGuard(
+                new CircuitBreakerProperties(true, 50, 2, 2, Duration.ofSeconds(30), 1), (MeterRegistry) null);
+        SmtpEmailAdapter guarded = new SmtpEmailAdapter(provider, callLog, "", "SecureEdge Lending", "noreply@secureedge.in", guard);
+        doThrow(new MailSendException("smtp down")).when(sender).send(any(MimeMessage.class));
+
+        assertThatThrownBy(() -> guarded.send("a@example.com", "S", "B", "C-1")).hasMessageContaining("smtp down");
+        assertThatThrownBy(() -> guarded.send("a@example.com", "S", "B", "C-2")).hasMessageContaining("smtp down");
+        assertThatThrownBy(() -> guarded.send("a@example.com", "S", "B", "C-3")).hasMessageContaining("circuit open");
+        verify(sender, times(2)).send(any(MimeMessage.class));
     }
 
     @Test

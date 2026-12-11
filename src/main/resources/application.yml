@@ -62,10 +62,22 @@ server:
   shutdown: graceful
 
 management:
+  server:
+    # Prometheus scrapes this port on the internal network, without a token; it is never published (task 47).
+    # Empty = same port as the API, where /actuator/** needs a token with SYSTEM:MONITOR.
+    port: ${MANAGEMENT_SERVER_PORT:}
   endpoints:
     web:
       exposure:
         include: health,info,prometheus
+  metrics:
+    tags:
+      application: secureedge-lending
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        http.server.requests: 100ms,250ms,500ms,1s,2s,5s
   endpoint:
     health:
       probes:
@@ -91,6 +103,16 @@ secureedge:
       issuer: ${JWT_ISSUER:secureedge-lending}
       access-token-ttl: 15m
       refresh-token-ttl: 8h
+    session:
+      max-concurrent: ${MAX_CONCURRENT_SESSIONS:1}   # logins one user may hold at once; 0 = no limit (task 42)
+      on-limit: ${SESSION_ON_LIMIT:evict-oldest}      # evict-oldest = a new login ends the oldest, reject = new login refused
+      idle-timeout: 15m                               # no request for this long ends the session
+    two-factor:
+      enabled: ${TWO_FACTOR_ENABLED:false}   # SMS OTP after the password (task 42); needs a registered mobile for every user it applies to
+      roles: []                              # role codes that need it; empty = every staff user
+      otp-ttl: 5m
+      max-attempts: 3                        # wrong OTPs before the login must start again
+      max-resends: 3
     cors:
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
     password:
@@ -101,6 +123,13 @@ secureedge:
       lock-minutes: 30
 
   integration:
+    circuit-breaker:                # task 45: stop calling an outside system that keeps failing, try again after wait-in-open
+      enabled: ${CIRCUIT_BREAKER_ENABLED:true}
+      failure-rate-threshold: 50    # percent of the last sliding-window-size calls
+      sliding-window-size: 20
+      minimum-calls: 10
+      wait-in-open: 30s
+      half-open-calls: 3
     verify-edge:
       # mock = deterministic stand-in (see MockVerifyEdgeAdapter); http = real Verify Edge
       mode: ${VERIFY_EDGE_MODE:mock}
@@ -120,7 +149,7 @@ secureedge:
       # officer review (task 40)
       mode: ${CKYC_MODE:mock}
     frms:
-      # mock = deterministic stand-in (mobile ending 0000 = hard hit, 1111 = alert, 9999 = outage); none = FRMS not connected
+      # mock = deterministic stand-in (mobile ending 6666 = hard hit, 7777 = alert, 8888 = outage); none = FRMS not connected
       # yet, every screening gets no answer and follows secureedge.kyc.frms.failure-mode (task 41)
       mode: ${FRMS_MODE:mock}
     bureau:
@@ -201,6 +230,12 @@ secureedge:
     poll-interval: 2s
   credit:
     bureau-validity-days: ${BUREAU_VALIDITY_DAYS:30}
+  audit:
+    retention:
+      years: ${AUDIT_RETENTION_YEARS:10}              # bank policy 8-10 years; below 8 refuses to start (task 44)
+      archive-after-months: ${AUDIT_ARCHIVE_AFTER_MONTHS:24}   # older rows are exported to gzip files by the monthly archive job
+      archive-dir: ${AUDIT_ARCHIVE_DIR:./data/audit-archive}    # must be on backed-up storage in UAT/prod
+      batch-size: 50000
   kyc:
     name-match:
       auto-pass: 90   # score >= 90: check passes automatically

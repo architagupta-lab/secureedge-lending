@@ -30,6 +30,29 @@ jobs:
       - name: Build Docker image
         run: docker build -t secureedge/lending-api:${{ github.sha }} .
 
+  secret-scan:
+    # Blueprint 12.1h: no secrets in the repo. Scans the full git history on every push / PR and fails on a finding.
+    # Rules and the reviewed allowlist (test fixtures only) are in .gitleaks.toml.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: "8.24.2"
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Install gitleaks (checksum verified)
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl -sSfL -o gitleaks.tgz "${base}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o checksums.txt "${base}/gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          grep " gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz\$" checksums.txt | sha256sum -c -
+          tar xzf gitleaks.tgz gitleaks
+      - name: Scan for secrets
+        run: ./gitleaks detect --source . --config .gitleaks.toml --redact --verbose --exit-code 1 --report-format sarif --report-path gitleaks.sarif
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: gitleaks-report, path: gitleaks.sarif, if-no-files-found: ignore }
+
   dependency-check:
     # OWASP dependency check. Report-only until the team sets an NVD API key (secrets.NVD_API_KEY)
     # and agrees a CVSS threshold; then remove continue-on-error to make it a gate.

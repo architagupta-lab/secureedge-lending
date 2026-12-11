@@ -36,6 +36,7 @@ public class TokenService {
     private final JwtEncoder encoder;
     private final JwtProperties props;
     private final RefreshTokenRepository refreshTokens;
+    private final SessionService sessions;
     private final SecureRandom random = new SecureRandom();
 
     public record TokenPair(String accessToken, long expiresInSeconds, String refreshToken) {
@@ -45,40 +46,43 @@ public class TokenService {
         }
     }
 
-    @Transactional
-    public TokenPair issue(AuthenticatedUser user) {
-        return new TokenPair(accessToken(user), props.accessTokenTtl().toSeconds(), newRefreshToken(user.id(), null));
+    /** The user and login session a refresh token belongs to. */
+    public record Consumed(Long userId, Long sessionId) {
     }
 
-    /** Validates and rotates a refresh token. Returns the user id the token belongs to. */
     @Transactional
-    public Long consumeRefreshToken(String raw) {
+    public TokenPair issue(AuthenticatedUser user, Long sessionId) {
+        return new TokenPair(accessToken(user, sessionId), props.accessTokenTtl().toSeconds(),
+                newRefreshToken(user.id(), sessionId));
+    }
+
+    /** Validates and rotates a refresh token. Returns the user and session the token belongs to. */
+    @Transactional
+    public Consumed consumeRefreshToken(String raw) {
         RefreshToken token = refreshTokens.findByTokenHash(sha256(raw))
                 .orElseThrow(SecurityErrors::invalidRefresh);
         Instant now = Instant.now();
         if (token.isRevoked()) {
-            // A rotated token was presented again: assume theft and revoke the user's sessions.
-            refreshTokens.revokeAllForUser(token.getUserId(), now);
+            // A rotated token was presented again while its session is still live: assume theft and end that session.
+            // (A token revoked because its session ended - logout, eviction, idle - is just refused.)
+            if (token.getSessionId() != null && sessions.isLive(token.getSessionId())) {
+                sessions.revoke(token.getSessionId(), token.getUserId(), "REUSE");
+            }
             throw SecurityErrors.invalidRefresh();
         }
         if (token.isExpired(now)) {
             throw SecurityErrors.invalidRefresh();
         }
         token.revoke(now);
-        return token.getUserId();
+        return new Consumed(token.getUserId(), token.getSessionId());
     }
 
     @Transactional
-    public TokenPair rotate(AuthenticatedUser user) {
-        return issue(user);
+    public TokenPair rotate(AuthenticatedUser user, Long sessionId) {
+        return issue(user, sessionId);
     }
 
-    @Transactional
-    public void revokeAll(Long userId) {
-        refreshTokens.revokeAllForUser(userId, Instant.now());
-    }
-
-    private String accessToken(AuthenticatedUser user) {
+    private String accessToken(AuthenticatedUser user, Long sessionId) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(props.issuer())
@@ -86,6 +90,7 @@ public class TokenService {
                 .issuedAt(now)
                 .expiresAt(now.plus(props.accessTokenTtl()))
                 .claim(CurrentUser.CLAIM_USER_ID, user.id())
+                .claim(CurrentUser.CLAIM_SESSION_ID, sessionId)
                 .claim(CurrentUser.CLAIM_BRANCH_ID, user.branchId())
                 .claim(CurrentUser.CLAIM_ROLES, List.copyOf(user.roles()))
                 // A user who must change password gets no business permissions until they do.
@@ -96,11 +101,11 @@ public class TokenService {
         return encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
     }
 
-    private String newRefreshToken(Long userId, Long parentId) {
+    private String newRefreshToken(Long userId, Long sessionId) {
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        refreshTokens.save(new RefreshToken(userId, sha256(raw), Instant.now().plus(props.refreshTokenTtl())));
+        refreshTokens.save(new RefreshToken(userId, sha256(raw), Instant.now().plus(props.refreshTokenTtl()), sessionId));
         return raw;
     }
 

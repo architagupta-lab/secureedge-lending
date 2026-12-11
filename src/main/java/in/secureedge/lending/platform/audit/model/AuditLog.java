@@ -45,6 +45,11 @@ public class AuditLog {
     private Long userId;
 
     private String username;
+
+    /** Role code(s) of the acting user, comma separated; SYSTEM for jobs and unauthenticated events. */
+    @Column(nullable = false)
+    private String role;
+
     private String ip;
     private String device;
 
@@ -59,7 +64,7 @@ public class AuditLog {
 
     @Builder
     AuditLog(String entityType, Long entityId, String action, String oldValue, String newValue, Long userId,
-            String username, String ip, String device, String traceId, Instant at) {
+            String username, String role, String ip, String device, String traceId, Instant at) {
         this.entityType = entityType;
         this.entityId = entityId;
         this.action = action;
@@ -67,6 +72,7 @@ public class AuditLog {
         this.newValue = newValue;
         this.userId = userId;
         this.username = username;
+        this.role = role;
         this.ip = ip;
         this.device = device;
         this.traceId = traceId;

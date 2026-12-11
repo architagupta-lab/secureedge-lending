@@ -15,7 +15,7 @@ begin
     execute 'grant select, insert, update, delete on all tables in schema ' || quote_ident(current_schema()) || ' to lending_app';
     execute 'grant usage, select on all sequences in schema ' || quote_ident(current_schema()) || ' to lending_app';
     -- append-only tables
-    execute 'revoke update, delete, truncate on aud_audit_log, aud_login_log from lending_app';
+    execute 'revoke update, delete, truncate on aud_audit_log, aud_login_log, aud_archive_run from lending_app';
     -- Blueprint 5.4: the loan ledger and GL journal are append-only too (corrections = reversal entries).
     execute 'revoke update, delete, truncate on lms_ledger_entry, acc_gl_entry from lending_app';
     -- GlPostingJob may only flag GL rows as sent to CBS; amounts and accounts stay immutable.

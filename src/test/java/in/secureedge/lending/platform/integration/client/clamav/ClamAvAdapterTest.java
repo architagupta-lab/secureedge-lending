@@ -1,6 +1,9 @@
 package in.secureedge.lending.platform.integration.client.clamav;
 
+import in.secureedge.lending.platform.integration.config.CircuitBreakerProperties;
 import in.secureedge.lending.platform.integration.config.ClamAvProperties;
+import in.secureedge.lending.platform.integration.service.ExternalCallGuard;
+import io.micrometer.core.instrument.MeterRegistry;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -26,6 +29,27 @@ class ClamAvAdapterTest {
     /** Standard antivirus test string - harmless, detected by every engine. */
     static final String EICAR = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
     private final ApiCallLogger log = mock(ApiCallLogger.class);
+
+    @Test
+    void openCircuitFailsClosedWithoutConnecting() throws Exception {
+        int port;
+        try (ServerSocket free = new ServerSocket(0)) {
+            port = free.getLocalPort(); // closed again: nothing listens there
+        }
+        ExternalCallGuard guard = new ExternalCallGuard(
+                new CircuitBreakerProperties(true, 50, 2, 2, Duration.ofSeconds(30), 1), (MeterRegistry) null);
+        ClamAvAdapter scanner = new ClamAvAdapter(new ClamAvProperties("clamav", "127.0.0.1", port, Duration.ofSeconds(2)), log, guard);
+        assertThat(scanner.scan(new byte[] {1}, "C1").clean()).isFalse();
+        assertThat(scanner.scan(new byte[] {1}, "C2").clean()).isFalse();
+        ScanResult paused = scanner.scan(new byte[] {1}, "C3");
+        assertThat(paused.clean()).as("fails closed").isFalse();
+        assertThat(paused.error()).isEqualTo("Virus scanner unavailable");
+        org.mockito.Mockito.verify(log).log(org.mockito.ArgumentMatchers.eq("CLAMAV"), org.mockito.ArgumentMatchers.eq("INSTREAM"),
+                org.mockito.ArgumentMatchers.eq("C3"), org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.eq("ERROR"),
+                org.mockito.ArgumentMatchers.eq("Circuit open: scans paused after repeated failures"),
+                org.mockito.ArgumentMatchers.anyLong());
+    }
 
     @Test
     void parsesReplies() {

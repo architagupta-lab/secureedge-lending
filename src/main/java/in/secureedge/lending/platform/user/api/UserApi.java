@@ -24,4 +24,7 @@ public interface UserApi {
     java.util.List<AuthenticatedUser> activeUsersWithRole(String roleCode);
 
     void changePassword(Long userId, String currentPassword, String newPassword);
+
+    /** The user's registered mobile number (for the SMS OTP of the second login step), if there is one. */
+    Optional<String> findMobile(Long userId);
 }

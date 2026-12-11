@@ -2,12 +2,75 @@
 
 ## Unreleased
 ### Added
+- N6 - year-end interest certificates (Blueprint 13.1b): `InterestCertificateJob` (EOD order 120) stores an interest certificate PDF in
+  the documents of every loan that paid interest in the financial year, closed loans included. It runs on the EOD of 31 March or the
+  first EOD of April if that one was missed, and skips loans that already have the certificate. Nothing is sent to the customer.
+- Task 47 - monitoring (Blueprint 14.4): metrics for the outbox (pending, failed, oldest age), EOD (failed jobs and items, running,
+  duration, last finished), active sessions and login events; histogram buckets and a 500 ms SLO for API latency. Optional
+  management port (`MANAGEMENT_SERVER_PORT`) where only `/actuator/prometheus` is open without a token. `deploy/monitoring`
+  holds a Docker Compose add-on with Prometheus, Alertmanager (mail) and Grafana, 15 alert rules and one dashboard
+  (API, EOD, outbox, integrations and circuit breakers, database, JVM). The container health check and `verify.sh` follow the
+  management port. Written and query-checked; not yet run on a real monitoring server. See docs/MONITORING.md.
+- Task 46 - API load test and security scan (Blueprint 14.1 / 14.4):
+  - `perf/gatling`: Gatling load test of the staff API (sign in, current user, master list, application list, open and create an
+    application) that fails when p95 is 500 ms or more for any request type or more than 1% of requests fail. First local run:
+    5,003 requests, p95 22 ms, 0 failures (see docs/PERFORMANCE.md; repeat on UAT with production-like data).
+  - `scripts/zap-scan.sh` and the manual workflow `security-scan` run an OWASP ZAP API scan against a UAT server (refuses to run
+    without `ZAP_TARGET_IS_TEST=yes`). Written, not yet run.
+  - Fixed, found by these checks: (1) several sign-ins of one user at the same moment failed with 409 (the versioned user row);
+    (2) `/v3/api-docs` and Swagger UI were served in every profile - new `application-prod.yml` turns them off.
+- Task 45 - circuit breaker on calls to outside systems (Blueprint 7.4 rule 13):
+  - New `ExternalCallGuard` (Resilience4j) in the integration module. After repeated failures (default: 50% of the last 20 calls, at
+    least 10 calls) calls to that system are refused at once for 30 s, then a few trial calls decide whether it closes again.
+    Only transport failures count (timeouts, connection errors, 5xx, 429); answers like "PAN not found" or "invalid IFSC" do not.
+  - Applied to the real adapters: Verify Edge (one breaker per API, so a paused PAN Plus falls back to UTI PAN immediately instead of
+    waiting for time-outs; the existing retry stays), SMTP e-mail (fails fast, the dispatcher re-queues) and ClamAV (fails closed).
+    A refused call is written to `int_api_log` as ERROR "Circuit open". State changes are logged and exposed as the metric
+    `secureedge_circuit_breaker_state{name}` (0 closed, 1 open, 2 half-open).
+  - Settings: `secureedge.integration.circuit-breaker.*` (env `CIRCUIT_BREAKER_ENABLED`, default on). Mock adapters are not guarded.
+- Task 44 - role on audit rows and audit retention (Blueprint 12.2):
+  - `aud_audit_log.role` (migration `V202612191400`) is stored on every audit record: the acting user's role codes (sorted, comma
+    separated), `SYSTEM` for jobs and events with no signed-in user, `UNKNOWN` for a user with no role. Existing rows were filled from
+    the roles each user holds at migration time. The audit API (`AuditEntryDto`) and the AUDIT_ACTIVITY report now show the role.
+  - Retention: `secureedge.audit.retention.years` (env `AUDIT_RETENTION_YEARS`, default 10; below 8 the application will not start).
+    A monthly archive job (`AuditArchiveService`, 02:30 IST on the 1st) copies rows older than `archive-after-months` (default 24)
+    to `AUDIT_ARCHIVE_DIR` as gzip NDJSON with a SHA-256 file and a row in `aud_archive_run`; it never deletes. Rows past the
+    retention period are removed only by a DBA with `deploy/db/audit-purge.sql`, which touches only rows already archived.
+- Task 43 - secret scanning in CI (Blueprint 12.1h):
+  - New CI job `secret-scan` (`.github/workflows/ci.yml`) runs gitleaks over the full git history on every push and pull request and
+    fails the build on a finding. The binary is pinned (8.24.2) and its checksum verified; rules are the gitleaks defaults plus
+    `.gitleaks.toml` (only `target/` is allowlisted; add reviewed false positives there with a reason).
+  - OWASP dependency check was already in CI and needs only the `NVD_API_KEY` repository secret (see docs/CONFIGURATION.md).
+- Task 42 - concurrent-login limit and 15-minute idle timeout for staff (Blueprint 12.1):
+  - Every login now creates a server-side session (`sec_session`, migration `V202612191200`); the access token carries its id (`sid`)
+    and is only accepted while the session is active, so logout, eviction and the idle timeout take effect at once, not when the
+    15-minute token expires. Tokens issued before this release carry no session and stop working (users log in again).
+  - Concurrent logins: `secureedge.security.session.max-concurrent` (env `MAX_CONCURRENT_SESSIONS`, default 1, 0 = no limit) and
+    `on-limit` (env `SESSION_ON_LIMIT`): `evict-oldest` (default: a new login ends the oldest session) or `reject` (the new login
+    gets 409 SEC-104 until another session ends).
+  - Idle timeout: `secureedge.security.session.idle-timeout` (default 15m). Any request, and a token refresh, counts as activity
+    (written at most every 30 s). A session idle for longer is ended; its access and refresh tokens are refused (401 / SEC-102) and
+    a `SESSION_TIMEOUT` line goes to the login log (`SESSION_EVICTED` when the limit ends a session).
+  - Logout now ends only the session of the token used (it used to end all of the user's refresh tokens); a password change ends all
+    sessions and starts a new one.
+  - Fix: replaying an already-rotated refresh token was meant to revoke the user's sessions, but the revocation rolled back with the
+    rejected request. It now ends the session of that token and sticks; a token revoked because its session ended is just refused.
+  - 2FA for staff (SMS OTP, off by default, `TWO_FACTOR_ENABLED=true` / `secureedge.security.two-factor.enabled`; migration
+    `V202612191300`): after the right password `POST /auth/login` returns `twoFactorRequired: true` with a `challengeToken`, the masked
+    mobile and the OTP lifetime (no tokens yet); the OTP goes by SMS (`SmsPort`) to the user's registered mobile. `POST /auth/2fa/verify`
+    (`challengeToken`, `otp`) then starts the session and returns the usual login response; `POST /auth/2fa/resend` sends a new code
+    (max 3, `max-resends`). OTP valid 5 min, 3 wrong codes lock the login (`max-attempts`), the challenge and the OTP are stored as
+    hashes only and the OTP is never logged. `roles` limits it to some role codes (empty = all staff). A user without a registered
+    mobile cannot log in while it applies to them (SEC-106): fill in the mobile numbers before switching it on. The frontend must
+    handle `twoFactorRequired`. Error codes SEC-105 to SEC-109; login log events TWO_FACTOR_SENT / FAILED / LOCKED.
+    It is the app's own second factor: if the bank chooses an IdP that does 2FA (Keycloak / bank IdP), only the login entry point changes,
+    and TOTP can be added later as another factor.
 - Task 41 - Cheque OCR and FRMS screening (Blueprint 4.1, 11), on mocks until the vendor APIs are confirmed:
   - Cheque OCR: `IdentityVerificationPort.ocrCheque` (Verify Edge; the HTTP path `/cheque/ocr` and field names are ASSUMED like the
     rest of that contract) with mock and HTTP adapters. New check `CHEQUE_OCR`: `POST /api/v1/los/applications/{id}/kyc/cheque-ocr`
     (multipart: applicantId + file, JPEG / PNG / PDF, max 5 MB). The image is sent to the vendor and not stored or logged; the account
     (encrypted) and IFSC read are kept, the holder name is scored like the other checks. A read without a usable account or IFSC goes to review.
-  - FRMS: `FrmsPort` with `MockFrmsAdapter` (mobile ending 0000 hard hit, 1111 alert, 9999 outage) and `UnconfiguredFrmsAdapter`
+  - FRMS: `FrmsPort` with `MockFrmsAdapter` (mobile ending 6666 hard hit, 7777 alert, 8888 outage) and `UnconfiguredFrmsAdapter`
     (`secureedge.integration.frms.mode=none`). New check `FRMS`, run automatically after submission (`secureedge.kyc.frms.auto-screen`).
     CLEAR passes, ALERT goes to an officer, a hard hit fails and cannot be overridden. FRMS giving no answer follows
     `secureedge.kyc.frms.failure-mode`: `closed` (default) = officer review, `open` = pass, marked "Not screened". An alert or hard hit

@@ -47,15 +47,7 @@ public class CustomerDocumentService {
         if ("NOC".equals(type)) {
             throw new BusinessException("RPT-103", "The NOC is issued at closure - download it from /noc");
         }
-        var c = customers.findById(l.customerId()).orElseThrow();
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("bankName", bankName);
-        m.put("branch", masters.findBranch(l.branchId()).orElseThrow().name());
-        m.put("loan", l);
-        m.put("customerName", c.name());
-        m.put("cif", c.cifNo());
-        m.put("today", businessDate.today());
-        m.put("fmt", new IndianFormat());
+        Map<String, Object> m = baseModel(l);
         String template;
         String name = l.loanNo().replace('/', '-');
         switch (type) {
@@ -70,24 +62,77 @@ public class CustomerDocumentService {
                 name = "SOA-" + name + ".pdf";
             }
             case "INTEREST_CERTIFICATE" -> {
-                int year = fy == null ? (businessDate.today().getMonthValue() >= 4 ? businessDate.today().getYear() + 1
-                        : businessDate.today().getYear()) : fy;
-                LocalDate f = LocalDate.of(year - 1, 4, 1);
-                LocalDate t = LocalDate.of(year, 3, 31);
-                Map<String, Object> paid = reportJdbcRepository.sumRepaidPrincipalAndInterest(loanId, f, t);
-                Map<String, Object> reversed = reportJdbcRepository.sumReversedPrincipalAndInterest(loanId, f, t);
-                m.put("fyLabel", (year - 1) + "-" + String.valueOf(year).substring(2));
-                m.put("from", f);
-                m.put("to", t);
-                m.put("principalPaid", ((BigDecimal) paid.get("principal")).subtract((BigDecimal) reversed.get("principal")));
-                m.put("interestPaid", ((BigDecimal) paid.get("interest")).subtract((BigDecimal) reversed.get("interest")));
+                int year = fy == null ? currentFinancialYearEnd() : fy;
+                name = addInterestCertificate(m, loanId, year, name);
                 template = "interest_certificate";
-                name = "Interest-Certificate-FY" + year + "-" + name + ".pdf";
             }
             default -> throw new BusinessException("RPT-103", "Document type must be SOA or INTEREST_CERTIFICATE");
         }
         var doc = documents.generatePdf("LMS_LOAN", loanId, null, type, template, m, name);
         audit.record("LMS_LOAN", loanId, "DOCUMENT_" + type, null, Map.of("documentId", doc.id()));
         return documents.open(doc.id());
+    }
+
+    /**
+     * Year-end batch (N6): renders and stores the interest certificate of one loan for the financial year ending 31 March
+     * {@code fy}, unless it is already stored. No user or branch check: the job runs as the system.
+     *
+     * @return true when a certificate was created, false when one already existed
+     */
+    @Transactional
+    public boolean issueInterestCertificate(Long loanId, int fy) {
+        var l = loans.find(loanId).orElseThrow(() -> new NotFoundException("LMS-404", "Loan not found"));
+        String prefix = certificatePrefix(fy);
+        boolean exists = documents.list("LMS_LOAN", loanId).stream()
+                .anyMatch(d -> "INTEREST_CERTIFICATE".equals(d.docType()) && d.fileName().startsWith(prefix));
+        if (exists) {
+            return false;
+        }
+        Map<String, Object> m = baseModel(l);
+        String name = addInterestCertificate(m, loanId, fy, l.loanNo().replace('/', '-'));
+        var doc = documents.generatePdf("LMS_LOAN", loanId, null, "INTEREST_CERTIFICATE", "interest_certificate", m, name);
+        audit.record("LMS_LOAN", loanId, "DOCUMENT_INTEREST_CERTIFICATE", null, Map.of("documentId", doc.id(), "fy", fy));
+        return true;
+    }
+
+    /** Loans that received interest in the financial year ending 31 March {@code fy} (closed loans included). */
+    public java.util.List<Long> loansWithInterestPaid(int fy) {
+        return reportJdbcRepository.findLoanIdsWithInterestPaid(LocalDate.of(fy - 1, 4, 1), LocalDate.of(fy, 3, 31));
+    }
+
+    private static String certificatePrefix(int fy) {
+        return "Interest-Certificate-FY" + fy + "-";
+    }
+
+    private int currentFinancialYearEnd() {
+        LocalDate today = businessDate.today();
+        return today.getMonthValue() >= 4 ? today.getYear() + 1 : today.getYear();
+    }
+
+    private Map<String, Object> baseModel(in.secureedge.lending.lms.loanaccount.api.LoanAccountApi.LoanView l) {
+        var c = customers.findById(l.customerId()).orElseThrow();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("bankName", bankName);
+        m.put("branch", masters.findBranch(l.branchId()).orElseThrow().name());
+        m.put("loan", l);
+        m.put("customerName", c.name());
+        m.put("cif", c.cifNo());
+        m.put("today", businessDate.today());
+        m.put("fmt", new IndianFormat());
+        return m;
+    }
+
+    /** Puts the certificate figures for the financial year into the model and returns the PDF file name. */
+    private String addInterestCertificate(Map<String, Object> m, Long loanId, int year, String loanNameForFile) {
+        LocalDate f = LocalDate.of(year - 1, 4, 1);
+        LocalDate t = LocalDate.of(year, 3, 31);
+        Map<String, Object> paid = reportJdbcRepository.sumRepaidPrincipalAndInterest(loanId, f, t);
+        Map<String, Object> reversed = reportJdbcRepository.sumReversedPrincipalAndInterest(loanId, f, t);
+        m.put("fyLabel", (year - 1) + "-" + String.valueOf(year).substring(2));
+        m.put("from", f);
+        m.put("to", t);
+        m.put("principalPaid", ((BigDecimal) paid.get("principal")).subtract((BigDecimal) reversed.get("principal")));
+        m.put("interestPaid", ((BigDecimal) paid.get("interest")).subtract((BigDecimal) reversed.get("interest")));
+        return certificatePrefix(year) + loanNameForFile + ".pdf";
     }
 }

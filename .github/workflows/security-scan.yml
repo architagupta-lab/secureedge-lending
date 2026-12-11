@@ -1,0 +1,24 @@
+# OWASP ZAP API scan against a TEST / UAT server (Blueprint 14.4, task 46). Manual: it changes data on the target,
+# so it never runs on its own and must never be pointed at production.
+name: security-scan
+on:
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "Base URL of the UAT/test server (never production)"
+        required: true
+
+jobs:
+  zap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: ZAP API scan
+        env:
+          ZAP_TARGET_IS_TEST: "yes"
+          ZAP_SCAN_PASSWORD: ${{ secrets.ZAP_SCAN_PASSWORD }}
+        run: ./scripts/zap-scan.sh "${{ inputs.target_url }}" "${{ vars.ZAP_SCAN_USER || 'maker' }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: zap-report, path: zap-report, if-no-files-found: ignore }

@@ -13,6 +13,9 @@ Profiles: `local` (default; dev keys, seed data, Swagger) · `dev` (seed data, S
 | `PII_HASH_KEY` | dev, uat, prod | dev key in local | Base64 ≥32-byte HMAC key for PAN/mobile search |
 | `JWT_SECRET` | dev, uat, prod | dev key in local | Base64 ≥32-byte HS256 key. Rotating it logs everyone out |
 | `JWT_ISSUER` | – | `secureedge-lending` | `iss` claim |
+| `MAX_CONCURRENT_SESSIONS` | – | `1` | Logins one user may hold at once (0 = no limit) |
+| `TWO_FACTOR_ENABLED` | – | `false` | SMS OTP after the password for staff (every user it applies to needs a registered mobile) |
+| `SESSION_ON_LIMIT` | – | `evict-oldest` | At the limit: `evict-oldest` ends the oldest session, `reject` refuses the new login |
 | `CORS_ALLOWED_ORIGINS` | if UI on another origin | `http://localhost:5173` in local | comma-separated |
 | `VERIFY_EDGE_MODE` | prod (`http`) | `mock` (prod: `http`) | `mock` or `http`; prod refuses to start in http mode without a base URL |
 | `VERIFY_EDGE_BASE_URL` | prod | – | Verify Edge API base URL |
@@ -28,6 +31,8 @@ Profiles: `local` (default; dev keys, seed data, Swagger) · `dev` (seed data, S
 | `CBS_MODE` | – | `mock` | real CBS adapter per bank (decision 15.3b) |
 | `NACH_MODE` | – | `mock` | sponsor-bank NACH / AutoPay adapter per bank |
 | `SERVER_PORT` | – | 8080 | HTTP port |
+| `MANAGEMENT_SERVER_PORT` | – | empty (same port) | separate internal port for actuator; the monitoring add-on sets 9091 and Prometheus scrapes `/actuator/prometheus` there without a token |
+| `GRAFANA_ADMIN_PASSWORD`, `PROMETHEUS_RETENTION` | prod (monitoring add-on) | – / 30d | Grafana admin password (required); metrics retention |
 | `FLYWAY_ENABLED` | – | true | set false if migrations run as a separate release step |
 | `JAVA_OPTS` | – | `-XX:MaxRAMPercentage=75 …` | JVM flags (container) |
 
@@ -91,3 +96,21 @@ overridden per environment with standard Spring relaxed binding, e.g.
 **Key rotation:** `PII_ENCRYPTION_KEY` cannot simply be replaced — existing ciphertext must be
 re-encrypted. A re-encryption job is a planned task (see BLUEPRINT_STATUS.md); until then treat the
 key as permanent and store it in the bank's vault/HSM, separately from database backups.
+
+**CI secrets / setup (task 43):** the `dependency-check` job (OWASP, fails on CVSS 7 or higher) is skipped until the repository
+secret `NVD_API_KEY` is set: request a free key at https://nvd.nist.gov/developers/request-an-api-key, then add it under
+Settings > Secrets and variables > Actions. The `secret-scan` job (gitleaks) needs no secret. To run it locally before pushing:
+`gitleaks detect --source . --config .gitleaks.toml --redact`.
+
+**Audit retention (task 44):** `AUDIT_RETENTION_YEARS` (default 10, minimum 8: confirm the period with the bank's compliance),
+`AUDIT_ARCHIVE_AFTER_MONTHS` (24) and `AUDIT_ARCHIVE_DIR` (default `./data/audit-archive`: point it at backed-up storage in
+UAT/prod). The archive job only copies; rows past the retention period are deleted by a DBA with `deploy/db/audit-purge.sql`
+(run as `lending_owner`, `-v years=N`), and only rows already archived are removed.
+
+**Circuit breaker (task 45):** `CIRCUIT_BREAKER_ENABLED` (default true). Thresholds are `secureedge.integration.circuit-breaker.*` in
+`application.yml` (failure rate 50% of the last 20 calls, minimum 10 calls, 30 s open, 3 trial calls). When a breaker is open the
+adapter answers "unavailable" at once: KYC checks go to manual review, e-mail is re-queued, uploads are rejected (virus scanner
+fails closed). Watch `secureedge_circuit_breaker_state` in Prometheus. A new real adapter must call `ExternalCallGuard`.
+
+**Load test servers (task 46):** start the server under load test with `MAX_CONCURRENT_SESSIONS=1000`, otherwise each sign-in of the
+same user ends the previous session. The `prod` profile (`application-prod.yml`) turns off `/v3/api-docs` and Swagger UI.

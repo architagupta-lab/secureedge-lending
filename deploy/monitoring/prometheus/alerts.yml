@@ -1,0 +1,135 @@
+# Alert rules for SecureEdge Lending (task 47). Thresholds are starting points: tune them on UAT with real traffic.
+groups:
+  - name: lending-api
+    rules:
+      - alert: ApiDown
+        expr: up{job="lending-api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Lending API is not reachable"
+          description: "Prometheus could not scrape the API for 2 minutes. Check the api container and its logs."
+
+      - alert: ApiHighErrorRate
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="lending-api",status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{job="lending-api"}[5m])) > 0.05
+          and sum(rate(http_server_requests_seconds_count{job="lending-api"}[5m])) > 0.2
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 5% of API requests fail with a server error"
+          description: "5xx ratio over the last 5 minutes is {{ $value | humanizePercentage }}. Find the trace id in the logs."
+
+      - alert: ApiSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="lending-api",uri!~"/actuator.*"}[5m]))) > 0.5
+          and sum(rate(http_server_requests_seconds_count{job="lending-api"}[5m])) > 0.2
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "API p95 response time is above 500 ms"
+          description: "p95 over the last 5 minutes is {{ $value | humanizeDuration }} (Blueprint 14: under 500 ms)."
+
+      - alert: LoginFailureSpike
+        expr: sum(increase(secureedge_login_events_total{event="FAILED"}[5m])) > 20
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "Many failed logins"
+          description: "{{ $value | printf \"%.0f\" }} failed logins in 5 minutes: a possible password-guessing attempt. Check aud_login_log."
+
+      - alert: AccountsBeingLocked
+        expr: sum(increase(secureedge_login_events_total{event="LOCKED"}[10m])) > 5
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "Several accounts locked after failed logins"
+          description: "{{ $value | printf \"%.0f\" }} lock events in 10 minutes."
+
+  - name: lending-platform
+    rules:
+      - alert: DbConnectionPoolExhausted
+        expr: hikaricp_connections_pending{job="lending-api"} > 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Requests are waiting for a database connection"
+          description: "Pending connections for 5 minutes: raise DB_POOL_SIZE or look for slow queries."
+
+      - alert: HeapAlmostFull
+        expr: sum(jvm_memory_used_bytes{job="lending-api",area="heap"}) / sum(jvm_memory_max_bytes{job="lending-api",area="heap"}) > 0.9
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "JVM heap above 90% for 15 minutes"
+          description: "Heap use is {{ $value | humanizePercentage }}. Give the container more memory or investigate a leak."
+
+      - alert: CircuitBreakerOpen
+        expr: secureedge_circuit_breaker_state{job="lending-api"} == 1
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Calls to {{ $labels.name }} are paused (circuit open)"
+          description: "The outside system {{ $labels.name }} kept failing, so calls are refused for now. KYC checks go to manual review, e-mail is re-queued."
+
+      - alert: IntegrationErrors
+        expr: |
+          sum by (system) (rate(integration_call_seconds_count{job="lending-api",status="ERROR"}[10m]))
+            / sum by (system) (rate(integration_call_seconds_count{job="lending-api"}[10m])) > 0.2
+          and sum by (system) (rate(integration_call_seconds_count{job="lending-api"}[10m])) > 0.02
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 20% of calls to {{ $labels.system }} fail"
+          description: "Check int_api_log for system {{ $labels.system }}."
+
+  - name: lending-batch-and-outbox
+    rules:
+      - alert: EodJobFailed
+        expr: secureedge_eod_jobs_failed{job="lending-api"} > 0
+        for: 0m
+        labels: { severity: critical }
+        annotations:
+          summary: "An end-of-day job failed"
+          description: "{{ $value }} job(s) of the latest EOD run did not complete. Money postings stay locked until it is resolved (runbook: docs/runbooks)."
+
+      - alert: EodItemsFailed
+        expr: secureedge_eod_items_failed{job="lending-api"} > 0
+        for: 0m
+        labels: { severity: warning }
+        annotations:
+          summary: "Some loans failed in the latest EOD run"
+          description: "{{ $value }} item(s) failed (see bat_job_error). The rest of the run completed."
+
+      - alert: EodRunningTooLong
+        expr: secureedge_eod_running{job="lending-api"} == 1 and secureedge_eod_last_duration_seconds{job="lending-api"} > 7200
+        for: 0m
+        labels: { severity: critical }
+        annotations:
+          summary: "EOD has been running for more than 2 hours"
+          description: "Blueprint 14 target: 1 lakh loans within 2 hours."
+
+      - alert: EodNotRun
+        expr: time() - secureedge_eod_last_finished_timestamp_seconds{job="lending-api"} > 129600
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "No EOD job has finished for 36 hours"
+          description: "The scheduler may be off or the business date stuck. Tune this limit if EOD is not run on holidays."
+
+      - alert: OutboxFailedMessages
+        expr: secureedge_outbox_messages{job="lending-api",status="FAILED"} > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Messages to the core banking system failed for good"
+          description: "{{ $value }} outbox message(s) are FAILED (int_outbox). They need manual attention."
+
+      - alert: OutboxBacklog
+        expr: secureedge_outbox_messages{job="lending-api",status="PENDING"} > 100 or secureedge_outbox_oldest_pending_age_seconds{job="lending-api"} > 1800
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Outbox messages are piling up"
+          description: "Pending: more than 100 messages or the oldest waits over 30 minutes. Is the core banking system or the network down?"

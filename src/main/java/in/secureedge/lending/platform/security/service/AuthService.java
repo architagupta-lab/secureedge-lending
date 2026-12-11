@@ -18,17 +18,28 @@ public class AuthService {
 
     private final UserApi users;
     private final TokenService tokens;
+    private final SessionService sessions;
+    private final TwoFactorService twoFactor;
     private final AuditApi audit;
 
-    public record LoginResult(TokenPair tokens, AuthenticatedUser user) {
+    /** Either a session ({@code tokens}, {@code user}) or, when 2FA applies, the OTP step to show ({@code challenge}). */
+    public record LoginResult(TokenPair tokens, AuthenticatedUser user, TwoFactorService.Started challenge) {
+        LoginResult(TokenPair tokens, AuthenticatedUser user) {
+            this(tokens, user, null);
+        }
     }
 
     public LoginResult login(String username, String password) {
         AuthenticationResult result = users.authenticate(username, password);
         switch (result.status()) {
             case SUCCESS -> {
+                if (twoFactor.required(result.user())) {
+                    // the password was right: no session yet, an OTP goes to the registered mobile (task 42)
+                    return new LoginResult(null, null, twoFactor.start(result.user()));
+                }
+                Long sessionId = sessions.open(result.userId(), username);
                 audit.recordLogin(result.userId(), username, LoginEvent.LOGIN, null);
-                return new LoginResult(tokens.issue(result.user()), result.user());
+                return new LoginResult(tokens.issue(result.user(), sessionId), result.user());
             }
             case LOCKED -> {
                 audit.recordLogin(result.userId(), username, LoginEvent.LOCKED, null);
@@ -44,24 +55,47 @@ public class AuthService {
         }
     }
 
-    public LoginResult refresh(String refreshToken) {
-        Long userId = tokens.consumeRefreshToken(refreshToken);
-        AuthenticatedUser user = users.findActiveById(userId)
-                .orElseThrow(TokenService.SecurityErrors::invalidRefresh);
-        audit.recordLogin(userId, user.username(), LoginEvent.TOKEN_REFRESH, null);
-        return new LoginResult(tokens.rotate(user), user);
+    /** Second step of login: the OTP from the SMS. On success the session starts as for a login without 2FA. */
+    public LoginResult verifyTwoFactor(String challengeToken, String otp) {
+        Long userId = twoFactor.verify(challengeToken, otp);
+        AuthenticatedUser user = users.findActiveById(userId).orElseThrow(TokenService.SecurityErrors::invalidRefresh);
+        Long sessionId = sessions.open(userId, user.username());
+        audit.recordLogin(userId, user.username(), LoginEvent.LOGIN, "2FA");
+        return new LoginResult(tokens.issue(user, sessionId), user);
     }
 
-    public void logout(Long userId, String username) {
-        tokens.revokeAll(userId);
+    public TwoFactorService.Started resendTwoFactor(String challengeToken) {
+        return twoFactor.resend(challengeToken);
+    }
+
+    public LoginResult refresh(String refreshToken) {
+        TokenService.Consumed token = tokens.consumeRefreshToken(refreshToken);
+        Long userId = token.userId();
+        AuthenticatedUser user = users.findActiveById(userId)
+                .orElseThrow(TokenService.SecurityErrors::invalidRefresh);
+        // a refresh needs a live session: not ended, not idle for longer than the timeout (task 42)
+        if (token.sessionId() == null || !sessions.validateAndTouch(token.sessionId(), userId, user.username())) {
+            throw TokenService.SecurityErrors.invalidRefresh();
+        }
+        audit.recordLogin(userId, user.username(), LoginEvent.TOKEN_REFRESH, null);
+        return new LoginResult(tokens.rotate(user, token.sessionId()), user);
+    }
+
+    /** Ends the session of the token used; a token without a session ends all of the user's sessions. */
+    public void logout(Long userId, String username, Long sessionId) {
+        if (sessionId != null) {
+            sessions.revoke(sessionId, userId, "LOGOUT");
+        } else {
+            sessions.revokeAllForUser(userId, "LOGOUT");
+        }
         audit.recordLogin(userId, username, LoginEvent.LOGOUT, null);
     }
 
     public LoginResult changePassword(Long userId, String current, String next) {
         users.changePassword(userId, current, next);
-        tokens.revokeAll(userId);
+        sessions.revokeAllForUser(userId, "PASSWORD");
         AuthenticatedUser user = users.findActiveById(userId).orElseThrow(TokenService.SecurityErrors::invalidRefresh);
         audit.recordLogin(userId, user.username(), LoginEvent.PASSWORD_CHANGED, null);
-        return new LoginResult(tokens.issue(user), user);
+        return new LoginResult(tokens.issue(user, sessions.open(userId, user.username())), user);
     }
 }

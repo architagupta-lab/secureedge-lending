@@ -99,7 +99,7 @@ server {
     # Swagger only exists outside prod; harmless to route (Spring returns 401/404 in prod).
     location ~ ^/(swagger-ui|v3/api-docs) { proxy_pass http://lending_api; }
 
-    # Actuator is never exposed publicly; monitoring scrapes api:8080 on the internal network.
+    # Actuator is never exposed publicly; Prometheus scrapes the API's separate management port (MANAGEMENT_SERVER_PORT) on the internal network.
     location /actuator/ { return 404; }
 
     location / {

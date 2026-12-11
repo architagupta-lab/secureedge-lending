@@ -1,0 +1,52 @@
+# Monitoring add-on (task 47): Prometheus, Alertmanager and Grafana next to the production stack.
+#   cd deploy && docker compose -f docker-compose.prod.yml -f monitoring/docker-compose.monitoring.yml --env-file .env up -d
+# Grafana listens on 127.0.0.1:3000 only; reach it through an SSH tunnel or add it to the proxy. See docs/MONITORING.md.
+services:
+  api:
+    environment:
+      # Prometheus scrapes this port on the internal network; it is not published (see application.yml, management.server.port)
+      MANAGEMENT_SERVER_PORT: "9091"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-30d}
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    depends_on: [api]
+    networks: [backend]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    restart: unless-stopped
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes:
+      - ./monitoring/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    # backend reaches Prometheus; updates is the outbound-only network the mail relay is reached through
+    networks: [backend, updates]
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus]
+    networks: [backend, frontend]
+
+volumes:
+  prometheus-data:
+  alertmanager-data:
+  grafana-data:

@@ -26,6 +26,8 @@ class LookupIndexIntegrationTest extends PostgresIntegrationTest {
 
     /** Specific columns, each with the reason it needs no index of its own. */
     private static final java.util.Map<String, String> EXEMPT = java.util.Map.ofEntries(
+            java.util.Map.entry("aud_archive_run.from_id", "a few rows per year; read in id order, never searched by this column"),
+            java.util.Map.entry("aud_archive_run.to_id", "a few rows per year; only max(to_id) is read"),
             java.util.Map.entry("doc_document.owner_id", "covered by (owner_type, owner_id); always queried with owner_type"),
             java.util.Map.entry("bat_job_error.item_id", "diagnostics only, read by job_run_id"),
             java.util.Map.entry("event_publication.listener_id", "Spring Modulith internal table"),

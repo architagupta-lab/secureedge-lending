@@ -36,6 +36,14 @@ public class ReportJdbcRepository {
                         and value_date between ? and ?""", loanId, valueDateFrom, valueDateTo);
     }
 
+    /** Loans with an interest receipt in the period (year-end certificates, N6). */
+    public java.util.List<Long> findLoanIdsWithInterestPaid(LocalDate valueDateFrom, LocalDate valueDateTo) {
+        return jdbc.queryForList("""
+                select distinct loan_account_id from lms_ledger_entry
+                where dr_cr = 'CR' and component = 'INTEREST' and amount > 0 and txn_type in ('RECEIPT','PREPAYMENT')
+                and value_date between ? and ? order by loan_account_id""", Long.class, valueDateFrom, valueDateTo);
+    }
+
     public Map<String, Object> sumReversedPrincipalAndInterest(Long loanId, LocalDate valueDateFrom, LocalDate valueDateTo) {
         return jdbc.queryForMap("""
                         select coalesce(sum(amount) filter (where component = 'PRINCIPAL'), 0) as principal,

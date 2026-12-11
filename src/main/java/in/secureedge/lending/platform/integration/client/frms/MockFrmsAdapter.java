@@ -8,8 +8,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * Deterministic FRMS stand-in for dev / UAT. Driven by the LAST 4 DIGITS of the mobile number: 0000 hard hit (BLOCK),
- * 1111 needs a fraud officer's review (ALERT), 9999 FRMS outage (ERROR, exercises fail-open / fail-closed), anything else CLEAR.
+ * Deterministic FRMS stand-in for dev / UAT. Driven by the LAST 4 DIGITS of the mobile number: 6666 hard hit (BLOCK),
+ * 7777 needs a fraud officer's review (ALERT), 8888 FRMS outage (ERROR, exercises fail-open / fail-closed), anything else CLEAR.
  */
 @Component
 @ConditionalOnProperty(prefix = "secureedge.integration.frms", name = "mode", havingValue = "mock", matchIfMissing = true)
@@ -29,13 +29,13 @@ class MockFrmsAdapter implements FrmsPort {
         String mobile = request.mobile() == null ? "" : request.mobile();
         String last4 = mobile.length() < 4 ? "" : mobile.substring(mobile.length() - 4);
         String masked = "{\"referenceId\":\"" + request.referenceId() + "\",\"subject\":\"masked\"}";
-        if ("9999".equals(last4)) {
+        if ("8888".equals(last4)) {
             Long id = log.log(SYSTEM, ENDPOINT, request.referenceId(), 1, masked, null, 503, "ERROR", "Simulated FRMS outage", 30);
             return new FrmsResult(Decision.ERROR, null, null, id, "FRMS is unavailable");
         }
         Decision d = switch (last4) {
-            case "0000" -> Decision.BLOCK;
-            case "1111" -> Decision.ALERT;
+            case "6666" -> Decision.BLOCK;
+            case "7777" -> Decision.ALERT;
             default -> Decision.CLEAR;
         };
         int score = switch (d) {

@@ -11,8 +11,10 @@ import in.secureedge.lending.platform.audit.repository.LoginLogRepository;
 import in.secureedge.lending.platform.common.security.CurrentUser;
 import in.secureedge.lending.platform.common.security.UserContext;
 import in.secureedge.lending.platform.common.filter.TraceIdFilter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.MDC;
 import org.springframework.data.domain.Page;
@@ -30,10 +32,12 @@ import org.springframework.transaction.annotation.Transactional;
 class AuditService implements AuditApi {
 
     private static final int MAX_DEVICE_LEN = 250;
+    private static final int MAX_ROLE_LEN = 100;
 
     private final AuditLogRepository auditLogs;
     private final LoginLogRepository loginLogs;
     private final ObjectMapper objectMapper;
+    private final MeterRegistry meters;
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
@@ -47,6 +51,7 @@ class AuditService implements AuditApi {
                 .newValue(toJson(newValue))
                 .userId(user.map(UserContext::userId).orElse(null))
                 .username(user.map(UserContext::username).orElse("SYSTEM"))
+                .role(roleOf(user))
                 .ip(CurrentUser.clientIp().orElse(null))
                 .device(truncate(CurrentUser.userAgent().orElse(null)))
                 .traceId(MDC.get(TraceIdFilter.MDC_KEY))
@@ -65,6 +70,7 @@ class AuditService implements AuditApi {
                 .newValue(toJson(detail))
                 .userId(user.map(UserContext::userId).orElse(null))
                 .username(user.map(UserContext::username).orElse("SYSTEM"))
+                .role(roleOf(user))
                 .ip(CurrentUser.clientIp().orElse(null))
                 .device(truncate(CurrentUser.userAgent().orElse(null)))
                 .traceId(MDC.get(TraceIdFilter.MDC_KEY))
@@ -75,6 +81,7 @@ class AuditService implements AuditApi {
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordLogin(Long userId, String username, LoginEvent event, String detail) {
+        meters.counter("secureedge.login.events", "event", event.name()).increment();
         loginLogs.save(LoginLog.builder()
                 .userId(userId)
                 .username(username)
@@ -92,7 +99,19 @@ class AuditService implements AuditApi {
                 ? auditLogs.findByEntityTypeOrderByAtDesc(entityType, pageable)
                 : auditLogs.findByEntityTypeAndEntityIdOrderByAtDesc(entityType, entityId, pageable);
         return page.map(a -> new AuditEntryDto(a.getId(), a.getEntityType(), a.getEntityId(), a.getAction(),
-                a.getOldValue(), a.getNewValue(), a.getUserId(), a.getUsername(), a.getIp(), a.getTraceId(), a.getAt()));
+                a.getOldValue(), a.getNewValue(), a.getUserId(), a.getUsername(), a.getRole(), a.getIp(), a.getTraceId(), a.getAt()));
+    }
+
+    /** Role code(s) of the caller, sorted and comma separated; SYSTEM when there is no signed-in user (jobs, EOD). */
+    static String roleOf(Optional<UserContext> user) {
+        if (user.isEmpty()) {
+            return "SYSTEM";
+        }
+        String roles = user.map(UserContext::roles).map(r -> r.stream().sorted().collect(Collectors.joining(","))).orElse("");
+        if (roles.isBlank()) {
+            return "UNKNOWN";
+        }
+        return roles.length() <= MAX_ROLE_LEN ? roles : roles.substring(0, MAX_ROLE_LEN);
     }
 
     private String toJson(Object value) {

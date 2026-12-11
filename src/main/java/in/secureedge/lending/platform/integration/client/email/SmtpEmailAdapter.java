@@ -2,6 +2,8 @@ package in.secureedge.lending.platform.integration.client.email;
 
 import in.secureedge.lending.platform.common.util.Masking;
 import in.secureedge.lending.platform.integration.api.EmailPort;
+import in.secureedge.lending.platform.integration.service.ExternalCallGuard;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import in.secureedge.lending.platform.integration.service.ApiCallLogger;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
@@ -10,6 +12,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.ByteArrayResource;
@@ -37,11 +40,17 @@ public class SmtpEmailAdapter implements EmailPort {
     private final ApiCallLogger callLog;
     private final String from;
     private final String fromName;
+    private final ExternalCallGuard guard;
 
+    SmtpEmailAdapter(ObjectProvider<JavaMailSender> mail, ApiCallLogger callLog, String from, String fromName, String username) {
+        this(mail, callLog, from, fromName, username, ExternalCallGuard.defaults());
+    }
+
+    @Autowired
     SmtpEmailAdapter(ObjectProvider<JavaMailSender> mail, ApiCallLogger callLog,
             @Value("${secureedge.integration.email.from:}") String from,
             @Value("${secureedge.integration.email.from-name:SecureEdge Lending}") String fromName,
-            @Value("${spring.mail.username:}") String username) {
+            @Value("${spring.mail.username:}") String username, ExternalCallGuard guard) {
         this.mail = mail.getIfAvailable();
         if (this.mail == null) {
             throw new IllegalStateException("EMAIL_MODE=smtp needs spring.mail.host (and username/password)");
@@ -52,6 +61,7 @@ public class SmtpEmailAdapter implements EmailPort {
         }
         this.callLog = callLog;
         this.fromName = fromName;
+        this.guard = guard;
     }
 
     @Override
@@ -74,7 +84,7 @@ public class SmtpEmailAdapter implements EmailPort {
             for (Attachment a : attachments) {
                 h.addAttachment(a.fileName(), new ByteArrayResource(a.content()), a.contentType());
             }
-            mail.send(message);
+            send(message);
             String id = message.getMessageID();
             callLog.log(SYSTEM, "smtp/send", referenceId, 1, request, "{\"messageId\":\"" + safe(id) + "\"}", 250, "SENT",
                     null, elapsed(start));
@@ -84,6 +94,22 @@ public class SmtpEmailAdapter implements EmailPort {
                     e.getClass().getSimpleName() + ": " + e.getMessage(), elapsed(start));
             log.warn("E-mail {} to {} failed: {}", referenceId, Masking.email(to), e.toString());
             throw new IllegalStateException("E-mail could not be sent: " + e.getMessage(), e);
+        }
+    }
+
+    /** The SMTP call itself is guarded: while the breaker is open the send fails at once and the dispatcher re-queues the message. */
+    private void send(MimeMessage message) {
+        CircuitBreaker breaker = guard.breaker(SYSTEM);
+        if (!guard.permit(breaker)) {
+            throw new IllegalStateException("E-mail service paused after repeated failures (circuit open)");
+        }
+        long start = System.nanoTime();
+        try {
+            mail.send(message);
+            guard.success(breaker, System.nanoTime() - start);
+        } catch (RuntimeException e) {
+            guard.failure(breaker, System.nanoTime() - start, e);
+            throw e;
         }
     }
 

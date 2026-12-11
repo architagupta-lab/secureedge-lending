@@ -21,6 +21,8 @@ public final class CurrentUser {
     public static final String CLAIM_BRANCH_ID = "branchId";
     public static final String CLAIM_ROLES = "roles";
     public static final String CLAIM_PERMISSIONS = "perms";
+    /** Id of the login session (sec_session) the token belongs to. */
+    public static final String CLAIM_SESSION_ID = "sid";
 
     private CurrentUser() {
     }
@@ -43,6 +45,15 @@ public final class CurrentUser {
     /** Current user or an exception: use in services that must never run anonymously. */
     public static UserContext required() {
         return optional().orElseThrow(() -> new IllegalStateException("No authenticated user in context"));
+    }
+
+    /** Session id of the current request's token, if it has one. */
+    public static Optional<Long> sessionId() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth != null && auth.getPrincipal() instanceof Jwt jwt && jwt.getClaim(CLAIM_SESSION_ID) instanceof Number n) {
+            return Optional.of(n.longValue());
+        }
+        return Optional.empty();
     }
 
     public static Optional<String> clientIp() {

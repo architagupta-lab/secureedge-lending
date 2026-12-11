@@ -1,0 +1,5 @@
+# Tests log the same users in again and again and keep older tokens around: no concurrent-login limit unless a test sets one (task 42).
+secureedge:
+  security:
+    session:
+      max-concurrent: 100

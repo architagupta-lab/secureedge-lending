@@ -1,0 +1,22 @@
+# Alertmanager for SecureEdge Lending (task 47). Fill in the CHANGE_ME values with the bank's mail relay and ops mailbox.
+route:
+  receiver: ops-mail
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: ops-mail
+      repeat_interval: 1h
+
+receivers:
+  - name: ops-mail
+    email_configs:
+      - to: CHANGE_ME_ops@bank.example
+        from: CHANGE_ME_alerts@bank.example
+        smarthost: CHANGE_ME_smtp.bank.example:587
+        auth_username: CHANGE_ME
+        auth_password: CHANGE_ME
+        require_tls: true
+        send_resolved: true

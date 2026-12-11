@@ -8,7 +8,7 @@ fail=0
 check() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; fail=1; fi; }
 
 check "API healthy (inside container)" \
-  "compose exec -T api curl -fs http://localhost:8080/actuator/health/readiness | grep -q UP"
+  "compose exec -T api sh -c 'curl -fs http://localhost:\${MANAGEMENT_SERVER_PORT:-8080}/actuator/health/readiness' | grep -q UP"
 if compose ps -q proxy >/dev/null 2>&1 && [[ -n "$(compose ps -q proxy)" ]]; then
   check "HTTPS serves the web app"     "curl -fs --max-time 10 $BASE/ | grep -q '<div id=\"root\">'"
   check "HTTP redirects to HTTPS"      "curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://$DOMAIN/ | grep -q 301"

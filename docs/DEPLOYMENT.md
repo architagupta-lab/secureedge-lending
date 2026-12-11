@@ -187,7 +187,7 @@ without `PII_ENCRYPTION_KEY`) is an incomplete restore.
 | Restart API | `... restart api` |
 | psql (read-only checks) | `... exec db psql -U postgres -d lending` |
 | Unlock a user | `PUT /api/v1/admin/users/{id}` with `"unlock": true` (admin) |
-| Metrics | Prometheus scrapes `api:8080/actuator/prometheus` on the internal network (needs a token with `SYSTEM:MONITOR`, or put Prometheus on the `backend` network and expose the endpoint there) |
+| Metrics | Prometheus scrapes `api:9091/actuator/prometheus` (management port, internal network only) once the monitoring add-on is up; see docs/MONITORING.md. Without it the endpoint needs a token with `SYSTEM:MONITOR` |
 
 ### Troubleshooting
 

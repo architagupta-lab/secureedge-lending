@@ -333,14 +333,15 @@ class BlueprintReports {
     @Bean
     ReportDefinition auditActivity() {
         return def("AUDIT_ACTIVITY", "Audit & user activity report", "On demand", "AUDIT:VIEW", Set.of("from", "to", "username"),
-                (p, b, u) -> table(List.of("at", "username", "action", "entity", "entity_id", "ip"), jdbc.query("""
-                        select at, username, action, entity_type, entity_id, ip from aud_audit_log
+                (p, b, u) -> table(List.of("at", "username", "role", "action", "entity", "entity_id", "ip"), jdbc.query("""
+                        select at, username, role, action, entity_type, entity_id, ip from aud_audit_log
                         where (at at time zone 'Asia/Kolkata')::date between ? and ? and (cast(? as varchar) = '' or username = ?)
                         union all
-                        select at, username, 'LOGIN_' || event, 'SESSION', user_id, ip from aud_login_log
+                        select at, username, cast(null as varchar), 'LOGIN_' || event, 'SESSION', user_id, ip from aud_login_log
                         where (at at time zone 'Asia/Kolkata')::date between ? and ? and (cast(? as varchar) = '' or username = ?)
                         order by 1 desc limit 50000""",
-                        (rs, i) -> row(rs.getTimestamp(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getObject(5), rs.getString(6)),
+                        (rs, i) -> row(rs.getTimestamp(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
+                                rs.getObject(6), rs.getString(7)),
                         wallFrom(p), wallTo(p), p.getOrDefault("username", ""), p.getOrDefault("username", ""),
                         wallFrom(p), wallTo(p), p.getOrDefault("username", ""), p.getOrDefault("username", ""))));
     }

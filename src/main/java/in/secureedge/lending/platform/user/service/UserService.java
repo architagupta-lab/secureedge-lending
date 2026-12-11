@@ -70,7 +70,7 @@ public class UserService implements UserApi {
                     Duration.ofMinutes(policy.lockMinutes()));
             return AuthenticationResult.failure(locked ? Status.LOCKED : Status.BAD_CREDENTIALS, user.getId());
         }
-        user.registerSuccessfulLogin(now);
+        users.recordSuccessfulLogin(user.getId(), now);
         AuthenticatedUser au = toAuthenticated(user);
         boolean expired = user.isPasswordExpired(now, policy.maxAgeDays());
         // Expired password: still issue a session, but flagged so the UI forces a change first.
@@ -107,6 +107,12 @@ public class UserService implements UserApi {
     public java.util.List<AuthenticatedUser> activeUsersWithRole(String roleCode) {
         java.util.List<Long> ids = userJdbcRepository.findActiveUserIdsByRole(roleCode);
         return ids.stream().map(this::findActiveById).flatMap(java.util.Optional::stream).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<String> findMobile(Long userId) {
+        return users.findById(userId).map(User::getMobile).filter(m -> !m.isBlank());
     }
 
     @Override

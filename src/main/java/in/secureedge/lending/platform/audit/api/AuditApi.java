@@ -24,5 +24,6 @@ public interface AuditApi {
     /** Login audit; written in its own transaction so failed logins are kept. */
     void recordLogin(Long userId, String username, LoginEvent event, String detail);
 
-    enum LoginEvent { LOGIN, LOGOUT, FAILED, LOCKED, TOKEN_REFRESH, PASSWORD_CHANGED }
+    enum LoginEvent { LOGIN, LOGOUT, FAILED, LOCKED, TOKEN_REFRESH, PASSWORD_CHANGED, SESSION_EVICTED, SESSION_TIMEOUT,
+            TWO_FACTOR_SENT, TWO_FACTOR_FAILED, TWO_FACTOR_LOCKED }
 }
