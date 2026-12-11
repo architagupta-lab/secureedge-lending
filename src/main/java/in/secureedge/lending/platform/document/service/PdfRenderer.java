@@ -46,7 +46,7 @@ import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
 @Component
 class PdfRenderer {
 
-    static final String HINDI = "hi";
+    static final  String HINDI = "hi";
 
     private final SpringTemplateEngine engine;
     private final Path regular;
